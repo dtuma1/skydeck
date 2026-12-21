@@ -511,6 +511,18 @@ test('an agent id the validator refuses, from a result, is not set on the call',
   assert.equal((state.messages.get('tool-a') as ToolMessage).agentId, undefined);
 });
 
+test('a tool call id repeated in a row with a new uuid keeps one entry in the order', () => {
+  const call = (command: string): string =>
+    assistant([{ type: 'tool_use', id: 'tool-a', name: 'Bash', input: { command } }]);
+  const state = fold([call('one'), call('two')]);
+  assert.deepEqual(
+    state.order.map((m) => m.id),
+    ['tool-a'],
+  );
+  assert.equal(versionsAfter(state, 0).length, 1);
+  assert.equal((state.order[0] as ToolMessage).input, 'two');
+});
+
 test('readChat of a file that does not exist gives the state it was given, or nothing', (t) => {
   const { platform, sandbox } = testPlatform(t);
   const path = join(sandbox.root, 'none.jsonl');

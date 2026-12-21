@@ -286,8 +286,12 @@ function compactOf(meta: unknown): CompactMetadata | null {
 
 function add(state: ChatState, msg: Unversioned): void {
   const versioned = Object.assign(msg, { v: ++state.version }) as ChatMessage;
+  const at = state.messages.has(versioned.id)
+    ? state.order.findIndex((m) => m.id === versioned.id)
+    : -1;
   state.messages.set(versioned.id, versioned);
-  state.order.push(versioned);
+  if (at >= 0) state.order[at] = versioned;
+  else state.order.push(versioned);
 }
 
 const kindOf = (m: ChatMessage | undefined): string | null =>
