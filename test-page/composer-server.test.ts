@@ -3,6 +3,7 @@ import { appendFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
+import { readPromptScreen } from '../src/claude/prompt-screen.ts';
 import { controlClient } from '../src/window/client.ts';
 import { S1 } from '../test/helpers/platform.ts';
 import { startTestServer } from '../test/helpers/window.ts';
@@ -22,6 +23,14 @@ test('the composer types into a real terminal of a real server, and the chat sho
   await connection(page, 'open');
   await resumeHere(page, S1);
 
+  const term = started.server.hub.list().find((info) => info.expectedSessionId === S1)?.id;
+  assert.ok(term !== undefined, 'its terminal');
+  started.server.hub.input(term, new TextEncoder().encode('/box\r'));
+  await until(async () => {
+    const seen = readPromptScreen((await started.server.hub.screenRows?.(term)) ?? []);
+    return seen.kind === 'input' && seen.box.empty;
+  }, "the stand-in draws Claude Code's empty box");
+
   await page.locator('#cards .header-chat').click();
   const box = page.locator('#chat .composer-input');
   await box.waitFor({ timeout: PAGE_WAIT_MS });
@@ -38,7 +47,7 @@ test('the composer types into a real terminal of a real server, and the chat sho
   await page.keyboard.type('then \u001b[201~tell me');
   await page.keyboard.press('Enter');
 
-  const expected = `15151b5b3230307e${hexOf('check the build\nthen [201~tell me')}1b5b3230317e0d`;
+  const expected = `1b5b3230307e${hexOf('check the build\nthen [201~tell me')}1b5b3230317e0d`;
   await until(() => inputOf(record, S1).slice(before.length).endsWith(expected), 'the bytes');
   assert.equal(inputOf(record, S1).slice(before.length), expected);
   await until(async () => (await box.inputValue()) === '', 'the box clears');

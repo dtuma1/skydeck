@@ -13,13 +13,14 @@ export const COMPOSER_TEXTS = {
   none: 'There is no session to type to.',
   sending: 'Sending…',
   notSent: 'The message did not go',
+  lost: 'The connection dropped during the send. Check the terminal before you send again.',
 };
 
-/** How long a sent text shows as pending before it is dropped, in milliseconds. */
-export const PENDING_MS = 60_000;
-
-/** How much earlier than the send a transcript message may be stamped and still be that send. */
-export const SENT_SLACK_MS = 2000;
+/**
+ * How long a sent text that the session never showed busy for stays pending while it is idle (a
+ * command Claude Code runs without a turn), in milliseconds.
+ */
+export const IDLE_GRACE_MS = 10_000;
 
 /**
  * @typedef {object} ComposerMode
@@ -116,42 +117,90 @@ export function createDrafts() {
 }
 
 /**
- * @typedef {object} Pending
- * @property {number} id
- * @property {string} text the prompt as sent
- * @property {number} at when it was sent, in epoch milliseconds
+ * The line over the box after a send: none for one that went; for one typed into the terminal
+ * but not sent (`typed`), the server's words; for a send the lost connection cut, that the terminal
+ * must be looked at; else that it did not go, with the server's words.
+ * @param {Pick<import('../src/window/protocol.ts').ResultMessage, 'ok' | 'error' | 'typed'>} result
+ * @param {string} lost the error of an act the lost connection ended
+ * @returns {string | null}
  */
-
-/**
- * Whether the transcript message `message` is the send `sent`: a user message with the same text,
- * stamped at most 2 seconds before the send.
- * @param {Pending} sent
- * @param {ChatMessage} message
- * @returns {boolean}
- */
-export function isSent(sent, message) {
-  return (
-    message.role === 'user' &&
-    promptOf(message.text) === sent.text &&
-    (message.ts === null || message.ts >= sent.at - SENT_SLACK_MS)
-  );
+export function sendNote(result, lost) {
+  if (result.ok) {
+    return null;
+  }
+  if (result.typed === true && result.error !== null) {
+    return `${result.error.charAt(0).toUpperCase()}${result.error.slice(1)}.`;
+  }
+  if (result.error === lost) {
+    return COMPOSER_TEXTS.lost;
+  }
+  return `${COMPOSER_TEXTS.notSent}: ${result.error ?? 'try again'}.`;
 }
 
 /**
- * The sends that the chat does not show yet and that are not too old; a message answers the oldest
- * send it matches, once.
+ * @typedef {object} Pending
+ * @property {number} id
+ * @property {string} text the prompt as sent
+ * @property {number} at when it was sent, in epoch milliseconds of the page's clock
+ * @property {{ epoch: number | null, version: number } | null} after the chat at the send: only a
+ *   message of a later version answers it; null when the chat was not loaded
+ * @property {boolean} busy whether the session showed busy since the send
+ */
+
+/** @param {string} text */
+const squeezed = (text) => text.replace(/\s+/g, '');
+
+/**
+ * Whether the transcript message `message` of a chat of `epoch` is the send `sent`: one that came
+ * after the send (by the chat's version, not by a clock) and is the send as Claude Code writes it
+ * down: a slash command as its command line, a `!` command as a user row `! <command>`, any other
+ * text as a user message with that text.
+ * @param {Pending} sent
+ * @param {ChatMessage} message
+ * @param {number | null} epoch the epoch of the chat that holds `message`
+ * @returns {boolean}
+ */
+export function isSent(sent, message, epoch) {
+  const later = sent.after === null || sent.after.epoch !== epoch || message.v > sent.after.version;
+  if (!later) {
+    return false;
+  }
+  if (sent.text.startsWith('/')) {
+    return (
+      message.role === 'system' &&
+      message.kind === 'command' &&
+      squeezed(message.text) === squeezed(sent.text)
+    );
+  }
+  if (message.role !== 'user') {
+    return false;
+  }
+  if (sent.text.startsWith('!')) {
+    return squeezed(message.text) === squeezed(sent.text);
+  }
+  return promptOf(message.text) === sent.text;
+}
+
+/**
+ * The sends that the chat does not show yet: a message answers the oldest send it matches, once.
+ * One left stays while the session is busy; once it showed busy and is idle again, or it stayed
+ * idle for `IDLE_GRACE_MS`, it is dropped (the transcript did not record it as sent).
  * @param {readonly Pending[]} list
- * @param {readonly ChatMessage[]} messages
+ * @param {{ epoch: number | null, messages: readonly ChatMessage[] } | null} chat null: not loaded
+ * @param {boolean} busy whether the session is busy now
  * @param {number} now epoch milliseconds
  * @returns {Pending[]}
  */
-export function stillPending(list, messages, now) {
-  let left = list.filter((sent) => now - sent.at < PENDING_MS);
-  for (const message of messages) {
-    const hit = left.find((sent) => isSent(sent, message));
+export function stillPending(list, chat, busy, now) {
+  let left = [...list];
+  for (const message of chat?.messages ?? []) {
+    const hit = left.find((sent) => isSent(sent, message, chat?.epoch ?? null));
     if (hit !== undefined) {
       left = left.filter((sent) => sent !== hit);
     }
   }
-  return left;
+  if (busy) {
+    return left.map((sent) => (sent.busy ? sent : { ...sent, busy: true }));
+  }
+  return left.filter((sent) => !sent.busy && now - sent.at < IDLE_GRACE_MS);
 }

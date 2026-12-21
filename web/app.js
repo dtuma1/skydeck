@@ -449,7 +449,9 @@ const chat = createChat(dom.chat, {
  */
 const composer = createComposer(dom.chat, {
   send: (term, text) => act({ kind: 'send', term, text }),
-  sent: (session, text, at) => chat.sent(session, text, at),
+  position: (session) => chat.position(session),
+  sent: (session, text, at, after) => chat.sent(session, text, at, after),
+  lost: ACTION_LOST,
   escape: () => chat.focus(),
 });
 /**

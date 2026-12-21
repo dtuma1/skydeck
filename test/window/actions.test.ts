@@ -2716,16 +2716,17 @@ describe('issue #234: the acts that start programs look at the startup files fir
     );
   });
 
-  test('send hands the text to sends, answers ok or the refusal in its words; without the dep it is not an action', async (t) => {
+  test('send hands the text to sends, answers ok or the refusal in its words, `typed` marked; without the dep it is not an action', async (t) => {
     const d = testDeck(t);
     const given: string[] = [];
     const h = harness(d, {
       sends: {
         async send(term, text) {
           given.push(`${term} ${text}`);
-          return text === 'no'
-            ? { ok: false, kind: 'waiting', error: 'Claude waits for an answer' }
-            : { ok: true };
+          if (text === 'no')
+            return { ok: false, kind: 'waiting', error: 'Claude waits for an answer' };
+          if (text === 'gap') return { ok: false, kind: 'typed', error: 'typed, not sent' };
+          return { ok: true };
         },
       },
     });
@@ -2738,7 +2739,11 @@ describe('issue #234: the acts that start programs look at the startup files fir
     });
     assert.deepEqual(await h.act(send(40, 'hello')), ok(40));
     assert.deepEqual(await h.act(send(41, 'no')), refused(41, 'Claude waits for an answer'));
-    assert.deepEqual(given, ['0123456789ab hello', '0123456789ab no']);
+    assert.deepEqual(await h.act(send(44, 'gap')), {
+      ...refused(44, 'typed, not sent'),
+      typed: true,
+    });
+    assert.deepEqual(given, ['0123456789ab hello', '0123456789ab no', '0123456789ab gap']);
     assert.equal(h.logs.join('\n').includes('hello'), false);
 
     assert.deepEqual(

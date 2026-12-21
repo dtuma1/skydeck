@@ -4,21 +4,26 @@ import {
   createDrafts,
   isSendKey,
   promptOf,
+  sendNote,
 } from './composer-text.js';
+
+/** @typedef {{ epoch: number | null, version: number } | null} Position */
 
 /**
  * @typedef {object} ComposerDeps
- * @property {(term: string, text: string) => Promise<{ ok: boolean, error: string | null }>} send
+ * @property {(term: string, text: string) => Promise<Pick<import('../src/window/protocol.ts').ResultMessage, 'ok' | 'error' | 'typed'>>} send
  *   the server's `send` act
- * @property {(session: string, text: string, at: number) => void} sent a send the server took: the
- *   chat shows it until the transcript has it
- * @property {() => void} escape Esc in the box: the keyboard goes back to the chat
+ * @property {(session: string) => Position} position where the session's chat stands now
+ * @property {(session: string, text: string, at: number, after: Position) => void} sent a send the
+ *   server took: the chat shows it until the transcript has it after `after`
+ * @property {() => void} escape gives the keyboard to the chat (Esc in the box, the box turned off)
+ * @property {string} lost the error of an act the lost connection ended
  */
 
 /**
- * The composer under the chat: a box that types a prompt into the session's terminal. The draft of
- * each session is kept in memory only. The server decides every send; the box shows only what it
- * says.
+ * The composer under the chat: a box that types a prompt into the session's terminal. The draft,
+ * the send in progress and the line of the last send are kept for each session, in memory only.
+ * The server decides every send; the box shows only what it says.
  * @param {HTMLElement} root `#chat`
  * @param {ComposerDeps} deps
  */
@@ -38,28 +43,35 @@ export function createComposer(root, deps) {
   root.appendChild(host);
 
   const drafts = createDrafts();
+  /** @type {Set<string>} */
+  const sending = new Set();
+  /** @type {Map<string, string>} */
+  const notes = new Map();
   let session = /** @type {string | null} */ (null);
   let mode = /** @type {import('./composer-text.js').ComposerMode | null} */ (null);
-  let sending = false;
-  let error = /** @type {string | null} */ (null);
-  let turn = 0;
 
   new ResizeObserver(() => {
     root.style.setProperty('--composer-height', host.hidden ? '0px' : `${host.offsetHeight}px`);
   }).observe(host);
 
   function paint() {
-    const line = sending ? COMPOSER_TEXTS.sending : (error ?? mode?.reason ?? null);
+    const busy = session !== null && sending.has(session);
+    const error = session === null ? null : (notes.get(session) ?? null);
+    const line = busy ? COMPOSER_TEXTS.sending : (error ?? mode?.reason ?? null);
     note.hidden = line === null;
     note.textContent = line ?? '';
-    note.dataset.kind = error !== null && !sending ? 'error' : 'info';
-    box.readOnly = sending;
+    note.dataset.kind = error !== null && !busy ? 'error' : 'info';
+    const held = document.activeElement === box;
+    box.readOnly = busy;
     box.disabled = mode === null || !mode.enabled;
     box.placeholder = mode?.placeholder ?? '';
+    if (held && box.disabled && !host.hidden) {
+      deps.escape();
+    }
   }
 
   async function submit() {
-    if (sending || session === null || mode === null || mode.term === null || box.disabled) {
+    if (session === null || sending.has(session) || mode?.term == null || box.disabled) {
       return;
     }
     const text = promptOf(box.value);
@@ -67,35 +79,36 @@ export function createComposer(root, deps) {
       return;
     }
     const to = session;
-    const mine = ++turn;
+    const after = deps.position(to);
     const at = Date.now();
-    sending = true;
-    error = null;
+    sending.add(to);
+    notes.delete(to);
     paint();
     const result = await deps.send(mode.term, text);
-    if (result.ok) {
+    sending.delete(to);
+    const line = sendNote(result, deps.lost);
+    if (line === null) {
+      notes.delete(to);
       drafts.set(to, '');
-      deps.sent(to, text, at);
+      deps.sent(to, text, at, after);
       if (session === to && promptOf(box.value) === text) {
         box.value = '';
       }
+    } else {
+      notes.set(to, line);
     }
-    if (mine !== turn) {
-      return;
+    if (session === to) {
+      paint();
     }
-    sending = false;
-    if (!result.ok) {
-      error = `${COMPOSER_TEXTS.notSent}: ${result.error ?? 'try again'}.`;
-    }
-    paint();
   }
 
   box.addEventListener('input', () => {
-    if (session !== null) {
-      drafts.set(session, box.value);
+    if (session === null) {
+      return;
     }
-    if (error !== null && !sending) {
-      error = null;
+    drafts.set(session, box.value);
+    if (notes.has(session) && !sending.has(session)) {
+      notes.delete(session);
       paint();
     }
   });
@@ -126,9 +139,6 @@ export function createComposer(root, deps) {
       host.hidden = id === null;
       if (id !== session) {
         session = id;
-        turn += 1;
-        sending = false;
-        error = null;
         box.value = id === null ? '' : drafts.get(id);
       }
       mode = id === null ? null : composerMode(pane);

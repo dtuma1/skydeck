@@ -593,7 +593,10 @@ export function createActions(deps: ActionDeps): ActionHandler {
       case 'send': {
         if (deps.sends === undefined) return refusal(NOT_AN_ACTION);
         const sent = await deps.sends.send(action.term, action.text);
-        return sent.ok ? DONE : refusal(sent.error);
+        if (sent.ok) return DONE;
+        return sent.kind === 'typed'
+          ? { ...refusal(sent.error), typed: true }
+          : refusal(sent.error);
       }
       case 'settings':
         return deps.settings === undefined
@@ -713,7 +716,10 @@ export function createActions(deps: ActionDeps): ActionHandler {
 
   return {
     async act(page, given) {
-      const { ok, lines, error, sessionId, ended, settings, update } = await answer(page, given);
+      const { ok, lines, error, sessionId, ended, settings, update, typed } = await answer(
+        page,
+        given,
+      );
       // Every text of a result passes the sanitiser step 1 prints with (ruled, review 2 of task
       // 32): whatever a message quotes, no escape sequence or line break reaches the page.
       return {
@@ -728,6 +734,7 @@ export function createActions(deps: ActionDeps): ActionHandler {
         ...(settings === undefined ? {} : { settings }),
         // F38: its texts are sanitised by the checker (src/update/record.ts).
         ...(update === undefined ? {} : { update }),
+        ...(typed === undefined ? {} : { typed }),
       };
     },
   };

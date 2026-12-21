@@ -29,7 +29,7 @@ import {
   toolState,
   watchList,
 } from './chat-text.js';
-import { PENDING_MS, stillPending } from './composer-text.js';
+import { IDLE_GRACE_MS, stillPending } from './composer-text.js';
 import { parseMarkdown } from './markdown.js';
 import { renderMarkdown } from './markdown-view.js';
 
@@ -622,7 +622,7 @@ export function createChat(root, deps) {
     toolsButton.title = showTools ? CHAT_TEXTS.toolsTipOn : CHAT_TEXTS.toolsTipOff;
     toolsButton.setAttribute('aria-pressed', String(showTools));
     mainRows.update(cut.items);
-    drawPending(messages, main !== undefined);
+    drawPending(main ?? null);
     for (const agent of threads) {
       drawThread(agent);
     }
@@ -681,17 +681,17 @@ export function createChat(root, deps) {
 
   /**
    * The sends the transcript does not show yet, as faded user bubbles after the messages.
-   * @param {readonly ChatMessage[]} messages
-   * @param {boolean} loaded the main feed came: only then can a message answer a send
+   * @param {{ epoch: number | null, messages: readonly ChatMessage[] } | null} main the main
+   *   feed; null before it came: only then can a message answer a send
    */
-  function drawPending(messages, loaded) {
+  function drawPending(main) {
     if (expiry !== null) {
       clearTimeout(expiry);
       expiry = null;
     }
     const now = Date.now();
     const held = session === null ? [] : (pendingBy.get(session) ?? []);
-    const left = stillPending(held, loaded ? messages : [], now);
+    const left = stillPending(held, main, busy, now);
     if (session !== null) {
       if (left.length === 0) {
         pendingBy.delete(session);
@@ -708,9 +708,9 @@ export function createChat(root, deps) {
         return row;
       }),
     );
-    const first = left[0];
-    if (first !== undefined) {
-      expiry = setTimeout(() => draw(true), Math.max(0, first.at + PENDING_MS - now) + 50);
+    const idle = left.find((sent) => !sent.busy);
+    if (!busy && idle !== undefined) {
+      expiry = setTimeout(() => draw(true), Math.max(0, idle.at + IDLE_GRACE_MS - now) + 50);
     }
   }
 
@@ -886,18 +886,30 @@ export function createChat(root, deps) {
     },
     /**
      * A prompt the server took from the composer: it shows after the messages until the transcript
-     * has a user message with its text, or 60 seconds pass.
+     * has it after the chat's version at the send, or the session is idle again without it.
      * @param {string} id the session it was sent to
      * @param {string} text
      * @param {number} at epoch milliseconds
+     * @param {{ epoch: number | null, version: number } | null} after `position` at the send
      */
-    sent(id, text, at) {
-      const kept = (pendingBy.get(id) ?? []).filter((one) => at - one.at < PENDING_MS);
-      pendingBy.set(id, [...kept, { id: ++nextPending, text, at }]);
+    sent(id, text, at, after) {
+      const sent = { id: ++nextPending, text, at, after, busy: false };
+      pendingBy.set(id, [...(pendingBy.get(id) ?? []), sent]);
       if (id === session) {
         stuck = true;
         draw();
       }
+    },
+    /**
+     * Where the main chat of the session `id` stands: its epoch and version; null before it came.
+     * @param {string} id
+     * @returns {{ epoch: number | null, version: number } | null}
+     */
+    position(id) {
+      const feed = feeds.get(chatKey(id, null));
+      return feed === undefined || feed.epoch === null
+        ? null
+        : { epoch: feed.epoch, version: feed.version };
     },
     /** @returns {string | null} */
     shown() {

@@ -821,6 +821,9 @@ export interface ResultMessage {
   /** F38, the four update kinds only (`update-check`, `update-look`, `update-apply`,
    *  `update-seen`), also with a refusal of `update-apply`: the state. Absent for every other kind. */
   update?: UpdatePayload;
+  /** Fork plan unit 3, `send` only, with a refusal: true when the text is in the terminal but
+   *  Enter was not written (S2 8.2.3's `typed`). Absent for every other kind and refusal. */
+  typed?: true;
 }
 /** F36 (S2 12.13): a JSON value, as config.json holds one. */
 export type SettingValue =

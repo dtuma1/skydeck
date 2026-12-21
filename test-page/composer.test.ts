@@ -20,9 +20,9 @@ import type { EditWorld } from './helpers/shell.ts';
 
 type Row = Record<string, unknown>;
 
-const user = (id: string, text: string, ts: number | null): ChatMessage => ({
+const user = (id: string, text: string, ts: number | null, v = 1): ChatMessage => ({
   id,
-  v: 1,
+  v,
   ts,
   role: 'user',
   text,
@@ -169,6 +169,7 @@ test('the composer under the chat', async (t) => {
       const l = await world(t, chromium);
       l.list();
       await showChat(l, S1);
+      l.w.send(frame(S1, 1, true, []));
       await box(l).click();
       await l.page.keyboard.type('fix the build');
       await l.page.keyboard.press('Enter');
@@ -186,7 +187,7 @@ test('the composer under the chat', async (t) => {
       assert.equal(await note(l).isVisible(), false);
       assert.deepEqual(inputsSent(l), []);
 
-      l.w.send(frame(S1, 2, true, [user('u1', 'fix the build', Date.now() + 500)]));
+      l.w.send(frame(S1, 2, false, [user('u1', 'fix the build', Date.now() - 3_600_000, 2)]));
       await until(async () => (await pendingTexts(l)).length === 0, 'the transcript has it');
       assert.equal(
         await l.page.locator('#chat .chat-rows .chat-bubble-user').count(),
@@ -301,22 +302,116 @@ test('the composer under the chat', async (t) => {
   );
 
   await t.test(
-    'an older message with the same text is not the send; sixty seconds drop it',
+    'an older message with the same text is not the send, whatever its time; the prompt stays while Claude works and goes when it is idle again',
     async (t) => {
       const l = await world(t, chromium);
       await l.page.clock.install();
-      l.list();
+      const working = (row: Row) => {
+        if (row['id'] === S1) row['state'] = 'working';
+      };
+      l.list(working);
       await showChat(l, S1);
-      l.w.send(frame(S1, 2, true, [user('u0', 'again', Date.now() - 60_000)]));
+      l.w.send(frame(S1, 2, true, [user('u0', 'again', Date.now() + 3_600_000, 2)]));
       await box(l).click();
       await l.page.keyboard.type('again');
       await l.page.keyboard.press('Enter');
       l.w.answer(await l.w.act(1), { ok: true });
       await until(async () => (await pendingTexts(l)).length === 1, 'pending');
-      await l.page.clock.fastForward('00:30');
-      assert.deepEqual(await pendingTexts(l), ['again']);
-      await l.page.clock.fastForward('00:31');
-      await until(async () => (await pendingTexts(l)).length === 0, 'dropped after 60 s');
+      await l.page.clock.fastForward('02:00');
+      assert.deepEqual(await pendingTexts(l), ['again'], 'still queued after two minutes');
+      l.list();
+      await until(async () => (await pendingTexts(l)).length === 0, 'idle again: dropped');
+    },
+  );
+
+  await t.test(
+    'switching away and back during a send keeps the box read-only, and Enter sends nothing more',
+    async (t) => {
+      const l = await world(t, chromium);
+      l.list();
+      await showChat(l, S1);
+      await box(l).click();
+      await l.page.keyboard.type('only once');
+      await l.page.keyboard.press('Enter');
+      const act = await l.w.act(1);
+      await showChat(l, S2);
+      assert.equal(await box(l).evaluate((el) => (el as HTMLTextAreaElement).readOnly), false);
+      await clickRow(l.page, S1);
+      await until(async () => (await box(l).inputValue()) === 'only once', 'S1 draft back');
+      assert.equal(await box(l).evaluate((el) => (el as HTMLTextAreaElement).readOnly), true);
+      assert.match((await note(l).textContent()) ?? '', /Sending/);
+      await box(l).focus();
+      await l.page.keyboard.press('Enter');
+      await sleep(150);
+      assert.equal(sends(l).length, 1);
+      l.w.answer(act, { ok: true });
+      await until(async () => (await box(l).inputValue()) === '', 'the box clears');
+    },
+  );
+
+  await t.test(
+    'typed but not sent: the text stays, the line says so, no pending prompt',
+    async (t) => {
+      const l = await world(t, chromium);
+      l.list();
+      await showChat(l, S1);
+      await box(l).click();
+      await l.page.keyboard.type('run the tests');
+      await l.page.keyboard.press('Enter');
+      l.w.answer(await l.w.act(1), {
+        ok: false,
+        typed: true,
+        error:
+          'the text is in the terminal but was not sent: Claude opened a question or a dialog; check the terminal',
+      });
+      await until(
+        async () =>
+          /^The text is in the terminal but was not sent/.test((await note(l).textContent()) ?? ''),
+        'the typed line',
+      );
+      assert.doesNotMatch((await note(l).textContent()) ?? '', /did not go/);
+      assert.equal(await box(l).inputValue(), 'run the tests');
+      assert.deepEqual(await pendingTexts(l), []);
+    },
+  );
+
+  await t.test('a connection lost during a send says to check the terminal', async (t) => {
+    const l = await world(t, chromium);
+    l.list();
+    await showChat(l, S1);
+    await box(l).click();
+    await l.page.keyboard.type('maybe sent');
+    await l.page.keyboard.press('Enter');
+    await l.w.act(1);
+    l.w.drop();
+    await until(
+      async () => /connection dropped/.test((await note(l).textContent()) ?? ''),
+      'the lost line',
+    );
+    assert.match((await note(l).textContent()) ?? '', /Check the terminal before you send again/);
+    assert.equal(await box(l).inputValue(), 'maybe sent');
+    assert.deepEqual(await pendingTexts(l), []);
+  });
+
+  await t.test(
+    'the box turning off while it has the keyboard gives the keyboard to the chat',
+    async (t) => {
+      const l = await world(t, chromium);
+      l.list();
+      await showChat(l, S1);
+      await box(l).click();
+      l.list((row) => {
+        if (row['id'] === S1) {
+          row['state'] = 'waiting';
+          row['attention'] = { reason: 'asks', detail: null, sinceNs: null };
+        }
+      });
+      await until(async () => await box(l).isDisabled(), 'the box is off');
+      await until(
+        () =>
+          l.page.evaluate(() => document.activeElement?.classList.contains('chat-scroll') === true),
+        'the chat has the keyboard',
+      );
     },
   );
 
