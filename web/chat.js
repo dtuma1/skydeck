@@ -87,11 +87,13 @@ function element(tag, className, text) {
  * @param {string} label
  * @param {boolean} open
  * @param {() => void} toggle
+ * @param {string} id stays the same when the row is built again, so focus can come back to it
  * @returns {HTMLButtonElement}
  */
-function opener(className, label, open, toggle) {
+function opener(className, label, open, toggle, id) {
   const button = /** @type {HTMLButtonElement} */ (element('button', className));
   button.type = 'button';
+  button.dataset.id = id;
   button.setAttribute('aria-label', label);
   button.setAttribute('aria-expanded', String(open));
   button.addEventListener('click', toggle);
@@ -356,7 +358,7 @@ export function createChat(root, deps) {
   function thinking(m) {
     const open = opened.has(m.id);
     const row = element('div', 'chat-quiet chat-thinking');
-    const line = opener('chat-line', `Thinking: ${firstLine(m.text)}`, open, toggler(m.id));
+    const line = opener('chat-line', `Thinking: ${firstLine(m.text)}`, open, toggler(m.id), m.id);
     line.append(chevron(open), element('span', 'chat-quiet-text', firstLine(m.text)));
     row.appendChild(line);
     if (open) {
@@ -380,7 +382,7 @@ export function createChat(root, deps) {
     if (m.isError === true) {
       row.dataset.error = 'true';
     }
-    const line = opener('chat-line', toolLabel(m, busy), open, toggler(m.id));
+    const line = opener('chat-line', toolLabel(m, busy), open, toggler(m.id), m.id);
     line.append(
       chevron(open),
       element('span', 'chat-tool-name', toolName(m.name)),
@@ -442,7 +444,7 @@ export function createChat(root, deps) {
       return row;
     }
     const open = opened.has(m.id);
-    const line = opener('chat-line', text, open, toggler(m.id));
+    const line = opener('chat-line', text, open, toggler(m.id), m.id);
     line.append(chevron(open), element('span', 'chat-quiet-text', text));
     row.appendChild(line);
     if (open) {
@@ -469,8 +471,12 @@ export function createChat(root, deps) {
     card.dataset.agent = agent;
     card.dataset.state = state.kind;
     const full = !open && threads.size >= MAX_THREADS;
-    const head = opener('chat-thread-head', `Subagent ${call.summary}, ${state.text}`, open, () =>
-      toggleThread(agent),
+    const head = opener(
+      'chat-thread-head',
+      `Subagent ${call.summary}, ${state.text}`,
+      open,
+      () => toggleThread(agent),
+      `thread:${agent}`,
     );
     head.title = full
       ? CHAT_TEXTS.threadLimit
@@ -604,9 +610,14 @@ export function createChat(root, deps) {
     toolsButton.textContent = showTools ? CHAT_TEXTS.toolsOn : CHAT_TEXTS.toolsOff;
     toolsButton.title = showTools ? CHAT_TEXTS.toolsTipOn : CHAT_TEXTS.toolsTipOff;
     toolsButton.setAttribute('aria-pressed', String(showTools));
+    const active = document.activeElement;
+    const heldId = root.contains(active) && active instanceof HTMLElement ? active : null;
     mainRows.update(cut.items);
     for (const agent of threads) {
       drawThread(agent);
+    }
+    if (heldId !== null && !heldId.isConnected) {
+      restoreFocus(heldId.dataset.id);
     }
     if (pinned) {
       scroll.scrollTop = scroll.scrollHeight;
@@ -616,6 +627,25 @@ export function createChat(root, deps) {
     }
     stuck = atEnd(scroll);
     follow();
+  }
+
+  /**
+   * Focus went to the page when its row was built again: give it to the new opener with the same
+   * id, else to the scroll box.
+   * @param {string | undefined} id
+   */
+  function restoreFocus(id) {
+    const same =
+      id === undefined
+        ? undefined
+        : [...root.querySelectorAll('[data-id]')].find(
+            (one) => one instanceof HTMLElement && one.dataset.id === id,
+          );
+    if (same instanceof HTMLElement) {
+      same.focus({ preventScroll: true });
+    } else {
+      scroll.focus({ preventScroll: true });
+    }
   }
 
   /** @param {string} agent */

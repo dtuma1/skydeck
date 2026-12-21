@@ -606,6 +606,48 @@ test('the chat view on the page', async (t) => {
   );
 
   await t.test(
+    'keyboard focus stays on the opener of a row when the row opens, closes or is built again',
+    async (t) => {
+      const l = await world(t, chromium);
+      l.list((row) => {
+        if (row['id'] === S1) row['state'] = 'working';
+      });
+      await clickRow(l.page, S1);
+      await l.page.locator('#cards .header-chat').click();
+      l.w.send(
+        frame(S1, null, 1, 2, true, [user('u1', 'go'), tool('t1', 2, 'one'), tool('t2', 2, null)]),
+      );
+      await until(
+        async () => (await l.page.locator('#chat .chat-line').count()) === 2,
+        'two tool lines',
+      );
+      const focused = () =>
+        l.page.evaluate(
+          () => (document.activeElement as HTMLElement | null)?.dataset['id'] ?? null,
+        );
+      const bodies = () => l.page.locator('#chat .chat-body').count();
+      await l.page.locator('#chat .chat-line').first().focus();
+
+      await l.page.keyboard.press('Enter');
+      await until(async () => (await bodies()) === 1, 'the row opens');
+      assert.equal(await focused(), 't1');
+      await l.page.keyboard.press('Enter');
+      await until(async () => (await bodies()) === 0, 'the row closes');
+      assert.equal(await focused(), 't1');
+
+      await l.page.locator('#chat .chat-line').nth(1).focus();
+      l.list((row) => {
+        if (row['id'] === S1) row['state'] = 'waiting';
+      });
+      await until(
+        async () => (await l.page.locator('#chat .chat-tool-state').textContent()) === 'no result',
+        'the pending row is built again',
+      );
+      assert.equal(await focused(), 't2');
+    },
+  );
+
+  await t.test(
     'a working session shows the working row, with the running tool while tool calls are hidden; an idle one does not',
     async (t) => {
       const l = await world(t, chromium);
