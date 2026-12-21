@@ -118,6 +118,7 @@ const CASES: [string, string, string][] = [
   ],
   ['autolink', '<https://a.b/c>', '<p><a https://a.b/c>https://a.b/c</a></p>'],
   ['autolink email', '<a@b.co>', '<p><a mailto:a@b.co>a@b.co</a></p>'],
+  ['autolink email with a control character', '<a\u0001@b.co>', '<p><a\u0001@b.co></p>'],
   [
     'autolink javascript is text',
     '<javascript:alert(1)>',

@@ -337,7 +337,10 @@ export function parseInlines(src) {
     } else if (c === '<') {
       const head = src.slice(i, i + 2100);
       const uri = /^<([a-zA-Z][a-zA-Z0-9+.-]{1,31}:[^\s<>]*)>/.exec(head);
-      const mail = /^<([^\s<>@]+@[^\s<>@]+\.[^\s<>@]+)>/.exec(head);
+      const mail =
+        /^<([^\s<>@\u0000-\u001f\u007f]+@[^\s<>@\u0000-\u001f\u007f]+\.[^\s<>@\u0000-\u001f\u007f]+)>/.exec(
+          head,
+        );
       if (uri !== null && safeHref(uri[1] ?? '')) {
         const href = uri[1] ?? '';
         add({ type: 'link', href, inlines: [{ type: 'text', text: href }] });
