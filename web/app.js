@@ -2634,13 +2634,18 @@ function toggleChat(sessionId) {
  */
 function pressShell(selected, header = false) {
   const asked = chatSessionOf(state.pane);
-  if (asked !== null && state.chosen.includes(asked)) {
+  const wasChat = asked !== null && state.chosen.includes(asked);
+  if (wasChat) {
     toggleChat(asked);
   }
   const pane = state.pane;
   const term = pane.kind === 'terminal' ? pane.term : null;
   const shell = term === null ? null : shellOf(term.id);
   const shown = drawnShell(pane) !== null;
+  if (wasChat && shown) {
+    shellKeyboard();
+    return;
+  }
   const inShell = header ? shown : dom.shell.contains(document.activeElement);
   const press = shellPress({ pane, selected, shell, shown, inShell });
   if ('toast' in press) {
@@ -2972,6 +2977,7 @@ function render() {
   } else {
     delete dom.rightZone.dataset.chat;
   }
+  markFocusZone();
   chat.show(chatView === 'chat' ? chatId : null, chatView === 'chat' && isBusy(paneRow));
   terminalView.show(pane.kind === 'terminal' ? pane.term : null);
   cards.hide();
@@ -3058,6 +3064,16 @@ function headerHeight() {
 
 // --- zones --------------------------------------------------------------------------------------
 
+/** The key bar's `Focus: …` for the zone, naming the chat while it shows in the right side. */
+function markFocusZone() {
+  dom.focusZone.textContent =
+    state.zone === 'list'
+      ? 'Focus: list'
+      : dom.rightZone.dataset.chat === 'on'
+        ? 'Focus: chat'
+        : 'Focus: terminal';
+}
+
 /**
  * The focus zone (S2 12.9): the coloured top edge, the key bar's `Focus: …`, and the keyboard.
  * @param {Zone} zone
@@ -3070,7 +3086,7 @@ function setZone(zone, moveFocus = true) {
   state.zone = zone;
   dom.listZone.classList.toggle('focused', zone === 'list');
   dom.rightZone.classList.toggle('focused', zone === 'terminal');
-  dom.focusZone.textContent = zone === 'list' ? 'Focus: list' : 'Focus: terminal';
+  markFocusZone();
   renderList(zone);
   markListKeys();
   if (!moveFocus) {

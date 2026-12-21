@@ -18,6 +18,7 @@ import {
   PAGE_WAIT_MS,
   scriptedList,
   TERM_A,
+  TERM_B,
 } from './helpers/shell.ts';
 import type { EditWorld } from './helpers/shell.ts';
 
@@ -644,6 +645,47 @@ test('the chat view on the page', async (t) => {
         'the pending row is built again',
       );
       assert.equal(await focused(), 't2');
+    },
+  );
+
+  await t.test(
+    'the key bar names the chat while it shows, and the header Shell turns the chat off and shows the shell that was shown before it',
+    async (t) => {
+      const page = await newPage(t, chromium);
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await editWorld(t, page, () =>
+        scriptedList(
+          [
+            { id: S1, terminal: TERM_A, slot: 1 },
+            { id: S2, terminal: null, slot: null },
+          ],
+          [{ id: TERM_A, slot: 1, sessionId: S1 }],
+          null,
+          [{ id: TERM_B, of: TERM_A }],
+        ),
+      );
+      const zone = () => page.locator('#focus-zone').textContent();
+      const shellHidden = () =>
+        page.evaluate(() => (document.getElementById('shell') as HTMLElement).hidden);
+      await clickRow(page, S1);
+      await page.locator('#cards .header-shell').click();
+      await until(async () => !(await shellHidden()), 'the shell shows');
+
+      await page.locator('#cards .header-chat').click();
+      await until(() => chatShown(page), 'the chat shows');
+      await page.locator('#chat .chat-scroll').focus();
+      await until(async () => (await zone()) === 'Focus: chat', 'Focus: chat');
+
+      await page.locator('#cards .header-chat').click();
+      await until(() => terminalShown(page), 'the terminal shows');
+      await until(async () => (await zone()) === 'Focus: terminal', 'Focus: terminal');
+
+      await page.locator('#cards .header-chat').click();
+      await until(() => chatShown(page), 'the chat shows again');
+      await page.locator('#cards .header-shell').click();
+      await until(() => terminalShown(page), 'the chat is off');
+      await sleep(200);
+      assert.equal(await shellHidden(), false, 'the shell stays shown');
     },
   );
 
