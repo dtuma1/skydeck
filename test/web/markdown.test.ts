@@ -358,6 +358,7 @@ describe('parseMarkdown on long and hostile text', () => {
     ['fence openers', '```\n'],
     ['angle brackets', '<a '],
     ['escapes', '\\*\\_'],
+    ['bare urls cut by a control character', 'http://\u0001'],
   ] as const) {
     test(`200 KB of ${name} is linear-ish`, () => {
       const text = unit.repeat(Math.ceil(200_000 / unit.length));
@@ -368,6 +369,25 @@ describe('parseMarkdown on long and hostile text', () => {
       assert.ok(ms < base * 40, `took ${ms} ms against ${base} ms for a tenth`);
     });
   }
+
+  test('a heading with one long run of spaces is linear-ish', () => {
+    const line = (n: number) => `# a${' '.repeat(n)}b`;
+    const small = line(5_000);
+    timed(small);
+    const base = Math.max(best(small), 0.5);
+    const ms = best(line(200_000), 3);
+    assert.ok(ms < base * 100, `took ${ms} ms against ${base} ms for a fortieth`);
+  });
+
+  test('the closing hashes of a heading go only after a space or tab', () => {
+    const text = (src: string) => JSON.stringify(parseMarkdown(src));
+    const plain = (t: string) => text(`# ${t}`);
+    assert.equal(text('# a ###'), plain('a'));
+    assert.equal(text('# a\t#  '), plain('a'));
+    assert.equal(text('# ##'), text('#'));
+    assert.equal(text('# a#'), plain('a#'));
+    assert.equal(text('# a ## b'), plain('a ## b'));
+  });
 
   function cellsOf(text: string): { columns: number; cells: number; rest: string[] } {
     const blocks = parseMarkdown(text);

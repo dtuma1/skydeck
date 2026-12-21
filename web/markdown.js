@@ -359,7 +359,7 @@ export function parseInlines(src) {
       const before = i === 0 ? '' : src.charAt(i - 1);
       const inBracket = stack.some((f) => f.kind === 'bracket');
       if (scheme > 0 && !inBracket && !/[\p{L}\p{N}]/u.test(before)) {
-        const stop = /[\s<]/g;
+        const stop = /[\s<\u0000-\u001f\u007f]/g;
         stop.lastIndex = i + scheme;
         const found = stop.exec(src);
         let end = found === null ? n : found.index;
@@ -394,6 +394,20 @@ export function parseInlines(src) {
   }
   unwind(0);
   return root;
+}
+
+/**
+ * @param {string} raw the text after the opening hashes of an ATX heading
+ * @returns {string} the text without its closing run of hashes
+ */
+function headingText(raw) {
+  const text = raw.trim();
+  let end = text.length;
+  while (end > 0 && text.charAt(end - 1) === '#') end--;
+  if (end === text.length) return text;
+  if (end === 0) return '';
+  const before = text.charAt(end - 1);
+  return before === ' ' || before === '\t' ? text.slice(0, end).trimEnd() : text;
 }
 
 const FENCE = /^ {0,3}(`{3,}|~{3,})[ \t]*(.*)$/;
@@ -545,7 +559,7 @@ function parseBlocks(lines, depth) {
     const heading = HEADING.exec(line);
     if (heading !== null) {
       flush();
-      const text = (heading[2] ?? '').replace(/(?:^|[ \t]+)#+[ \t]*$/, '').trim();
+      const text = headingText(heading[2] ?? '');
       blocks.push({
         type: 'heading',
         level: (heading[1] ?? '#').length,
