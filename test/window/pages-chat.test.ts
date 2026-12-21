@@ -176,4 +176,24 @@ describe('pages and the chat feed (S2 8.2.9)', () => {
     assert.equal(got.length, count + 1);
     assert.equal(client.isClosed(), false);
   });
+
+  test('several full pages written one after the other count as one snap: together above the drop limit they do not drop the page', async (t) => {
+    const { chats, calls } = recordingChats();
+    const f = await startPages(t, { chats });
+    const { client } = await openPage(t, f);
+    client.send({ t: 'chat-watch', chats: [{ session: S1, agent: null }] });
+    await roundTrip(client);
+    const call = calls[0];
+    assert.ok(call?.kind === 'watch');
+    const big = 'x'.repeat(40 * 1024 * 1024);
+
+    client.ws.pause();
+    for (let n = 1; n <= 3; n++) assert.equal(call.page.chat([frame(n, true, big)]), true);
+    assert.equal(call.page.chat([frame(4, false)]), true, 'the resets did not make it behind');
+    client.ws.resume();
+
+    const got = await chatsOf(client);
+    assert.equal(got.length, 4);
+    assert.equal(client.isClosed(), false);
+  });
 });
