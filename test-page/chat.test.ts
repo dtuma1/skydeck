@@ -915,7 +915,18 @@ test('the chat view on the page', async (t) => {
     async (t) => {
       const l = await world(t, chromium);
       await l.page.addInitScript(() => {
-        (window as unknown as { copied: string[] }).copied = [];
+        const w = window as unknown as { copied: string[]; labels: string[] };
+        w.copied = [];
+        w.labels = [];
+        new MutationObserver((records) => {
+          for (const record of records) {
+            const node = record.target;
+            const element = node instanceof Element ? node : node.parentElement;
+            const button = element?.closest('.md-copy');
+            const label = button?.textContent ?? '';
+            if (button && label && w.labels.at(-1) !== label) w.labels.push(label);
+          }
+        }).observe(document, { subtree: true, childList: true, characterData: true });
         Object.defineProperty(navigator, 'clipboard', {
           configurable: true,
           value: {
@@ -934,12 +945,13 @@ test('the chat view on the page', async (t) => {
       const copy = l.page.locator('#chat .md-code .md-copy');
       await copy.waitFor({ timeout: PAGE_WAIT_MS });
       await copy.click();
-      await until(async () => (await copy.textContent()) === 'Copied', 'the button says Copied');
+      const seen = () =>
+        l.page.evaluate(() => (window as unknown as { labels: string[] }).labels.join(' > '));
+      await until(async () => (await seen()).endsWith('Copied > Copy'), 'Copied, then Copy');
       assert.deepEqual(
         await l.page.evaluate(() => (window as unknown as { copied: string[] }).copied),
         ['echo "<hi>"\nls'],
       );
-      await until(async () => (await copy.textContent()) === 'Copy', 'and goes back');
     },
   );
 
