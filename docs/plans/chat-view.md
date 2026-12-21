@@ -64,7 +64,7 @@ Each unit is one pull request on the fork, stacked in this order, and each ends 
    draft in the terminal is the user's to send or clear. Enter goes only once the box shows the
    text and a second look finds the same session and program, no `waiting` status and the box
    still there; else nothing more is written and the result is `typed` (the text is in the
-   terminal, not sent). A busy session takes it (Claude queues it). Known limit, accepted by the operator to keep queueing: while Claude is busy, a dialog it opens within about one render frame plus the transport to the server's screen model can receive the Enter; an idle Claude opens no dialog by itself, so idle sends are not exposed. The page's box keeps its drafts
+   terminal, not sent). A busy session takes it (Claude queues it). Known limit, accepted by the operator to keep queueing: while Claude is busy, a dialog it opens within about one render frame plus the transport to the server's screen model can receive the paste or the Enter; an idle Claude opens a dialog only when work starts without the user (a background task or subagent, a scheduled prompt), and a send at that moment carries the same limit. The page's box keeps its drafts
    and the pending prompt in memory only; the pending prompt is matched by the chat's order, not
    by a clock.
 4. **Answer panel.** A `PermissionRequest` `http` hook on window launches, a token, held requests
