@@ -38,6 +38,11 @@
  * connection is dropped, what is still queued of the latest snap not counted. With 64
  * connections waiting for their hello, a newcomer drops the one that has waited longest.
  *
+ * The chat feed (S2 8.2.9, docs/plans/chat-view.md). A page's `chat-watch` goes to `chats`, which
+ * sends the messages through the page's `chat`: a full page (`reset`) goes out like a snap, never
+ * counted toward BEHIND_BYTES and held back only while the page is behind; the changes after it are
+ * dropped while the page is behind, and `chats` sends the full page again once it has drained.
+ *
  * Logs carry fixed text and the validators' kinds, never what a page sent and never a key.
  */
 import type { IncomingMessage } from 'node:http';
@@ -56,10 +61,12 @@ import {
 } from './auth.ts';
 import type { Tokens } from './auth.ts';
 import { isBusy } from './busy.ts';
+import type { ChatPage, Chats } from './chats.ts';
 import type { ActionHandler, PageInfo, StreamSink, TerminalHub } from './hub.ts';
-import { encodeOutputFrame, parsePageMessage } from './protocol.ts';
+import { BEHIND_BYTES, encodeOutputFrame, parsePageMessage } from './protocol.ts';
 import type {
   ActMessage,
+  ChatFeedMessage,
   EnvHintPayload,
   InputMessage,
   ListMessage,
@@ -120,6 +127,9 @@ export interface PagesDeps {
   /** Issue #205: told the colours with each `hub.setTheme`, after it (the theme file). Must not
    *  throw. Absent: nobody is. */
   colours?: (theme: ThemePayload) => void;
+  /** The fork's chat feed (S2 8.2.9): told each page's `chat-watch`, its drain and its end. Absent:
+   *  a `chat-watch` is accepted and nothing is sent. */
+  chats?: Chats;
 }
 
 export interface Pages {
@@ -150,9 +160,6 @@ export interface Pages {
 const PROTOCOL = 1;
 /** S2 8.2.2 step 3: the page's hello comes within 5 seconds. */
 const HELLO_MS = 5_000;
-/** S2 8.2.8: above this many queued bytes (a snap's own not counted) a page gets no output and
- *  no list until its socket has drained. */
-const BEHIND_BYTES = 1024 * 1024;
 /** S2 8.2.8: above this many queued bytes, what is still queued of the latest snap not counted,
  *  the connection is dropped (ruled). */
 const DROP_BYTES = 64 * 1024 * 1024;
@@ -234,6 +241,8 @@ interface Connection extends PageState {
   stopListTimer: (() => void) | null;
   /** A pushList came within that second. */
   listDirty: boolean;
+  /** What the chat feed sends this page's chats through. */
+  readonly chatPage: ChatPage;
 }
 
 /** The bytes a server frame of `payload` bytes takes (RFC 6455 5.2: no mask, one frame). */
@@ -320,11 +329,17 @@ export function createPages(deps: PagesDeps): Pages {
   /**
    * Writes one frame (text or binary) and counts its bytes; `snap` marks where the latest snap
    * starts and ends. Above DROP_BYTES queued, what is still queued of the latest snap not counted
-   * (one screen can be that large), the connection is dropped at once (the page reconnects, S2
-   * 8.2.5): nothing a page does by not reading can make the server keep more.
+   * (one screen can be that large; `continuesSnap` keeps the start of a snap of several frames),
+   * the connection is dropped at once (the page reconnects, S2 8.2.5): nothing a page does by not
+   * reading can make the server keep more.
    */
-  const write = (conn: Connection, frame: string | Uint8Array, snap = false): void => {
-    if (snap) conn.snapStart = conn.sent;
+  const write = (
+    conn: Connection,
+    frame: string | Uint8Array,
+    snap = false,
+    continuesSnap = false,
+  ): void => {
+    if (snap && !continuesSnap) conn.snapStart = conn.sent;
     if (typeof frame === 'string') {
       conn.ws.sendText(frame);
       conn.sent += frameBytes(Buffer.byteLength(frame, 'utf8'));
@@ -579,6 +594,7 @@ export function createPages(deps: PagesDeps): Pages {
       conn.listForced = false;
       sendList(conn, force);
     }
+    deps.chats?.drained(conn.chatPage);
   };
 
   const onInput = (conn: Connection, input: InputMessage): void => {
@@ -593,6 +609,23 @@ export function createPages(deps: PagesDeps): Pages {
       const shown = hub.list().find((term) => term.id === input.term)?.sessionId ?? null;
       if (shown !== null) deps.seen.typed(conn, shown);
     }
+  };
+
+  /**
+   * S2 8.2.9: one batch of a chat's messages to the page. False while the page is behind (a full
+   * page is held back too, and sent at the drain); a full page is written as a snap, which a page
+   * is never made behind by.
+   */
+  const sendChat = (conn: Connection, frames: ChatFeedMessage[]): boolean => {
+    if (conn.phase !== 'open') return true;
+    const reset = frames[0]?.reset === true;
+    if (reset ? conn.behind : isBehind(conn)) return false;
+    guard(conn, () => {
+      frames.forEach((frame, i) => {
+        write(conn, JSON.stringify(frame), reset, i > 0 || conn.snapEnd === conn.sent);
+      });
+    });
+    return true;
   };
 
   const onAct = (conn: Connection, action: ActMessage): void => {
@@ -802,6 +835,9 @@ export function createPages(deps: PagesDeps): Pages {
       case 'act':
         onAct(conn, message);
         return;
+      case 'chat-watch':
+        deps.chats?.watch(conn.chatPage, message.chats);
+        return;
     }
   };
 
@@ -821,6 +857,7 @@ export function createPages(deps: PagesDeps): Pages {
     for (const attachment of attachments) attempt(() => endStream(attachment));
     for (const attachment of attachments) attempt(() => sizeEvent(conn, 'detach', attachment.term));
     attempt(() => deps.seen?.gone(conn));
+    attempt(() => deps.chats?.gone(conn.chatPage));
   };
 
   /**
@@ -873,6 +910,7 @@ export function createPages(deps: PagesDeps): Pages {
       lastList: null,
       stopListTimer: null,
       listDirty: false,
+      chatPage: { chat: (frames) => sendChat(conn, frames) },
     };
     connections.add(conn);
     void closed.then(() => {

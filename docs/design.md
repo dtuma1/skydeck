@@ -28,7 +28,10 @@ These hold for every part of skydeck. A change that breaks one of them needs a c
 section first.
 
 1. **The real Claude Code.** skydeck never re-implements the conversation. A session is always the
-   real `claude` program in a terminal, with its status line and subagent display.
+   real `claude` program in a terminal, with its status line and subagent display. (In the
+   `dtuma1/skydeck` fork the window can also show a session as a chat read from its transcript: a
+   second view of the same real program, which still runs in its terminal and still gets every
+   prompt through it. Upstream does not take that; see `docs/plans/chat-view.md`.)
 2. **Read-only on Claude Code's data.** skydeck never writes to transcripts or to Claude Code's
    live-session files. Its only write into Claude Code's configuration on its own account is the
    hook entries that `skydeck install` adds to the user's settings file, and `skydeck uninstall`
@@ -1476,6 +1479,7 @@ a copy back. No migration, setting or command comes with it.
 | `src/claude/hookinput.ts` | Parses a spool file into a normalised event (5.3). | text |
 | `src/claude/live.ts` | Reads live-session files; the liveness rule (5.5). | platform |
 | `src/claude/transcripts.ts` | Finds and incrementally reads transcripts (5.6). | platform |
+| `src/claude/chat.ts`, `chat-types.ts` | The fork's chat view (principle 1; docs/plans/chat-view.md, design-step-2.md 8.2.9): a transcript's records folded into chat messages in memory, and the message model. | platform, `transcripts.ts` |
 | `src/claude/launch.ts` | The flag table; builds resume and new commands (7.6, 7.7). | — |
 | `src/claude/settings.ts` | Adds and removes hook entries; reads `cleanupPeriodDays`. | platform |
 | `src/claude/global-config.ts` | Reads `leftArrowOpensAgents` in the global config file and sets it to `false`, nothing else (8). | platform |

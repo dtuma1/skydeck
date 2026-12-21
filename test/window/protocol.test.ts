@@ -10,6 +10,8 @@ import {
 import { MAX_MESSAGE } from '../../src/window/websocket.ts';
 import type {
   ActMessage,
+  ChatFeedMessage,
+  ChatWatchMessage,
   BannerEntryPayload,
   BannerPayload,
   ChipPayload,
@@ -186,6 +188,14 @@ const VALID: Record<string, PageMessage> = {
   theme: { t: 'theme', theme: { fg: '#24292f', bg: '#fbfbf9' } },
   // Issue #199: a shell under the session terminal `term`, with its first size.
   'act shell': { t: 'act', id: 18, kind: 'shell', term: TERM, cols: 120, rows: 13 },
+  // The chat feed (S2 8.2.9): the chats the page shows, one main and its threads.
+  'chat-watch': {
+    t: 'chat-watch',
+    chats: [
+      { session: S1, agent: null },
+      { session: S1, agent: 'a1b2c3d4e5f60718' },
+    ],
+  },
 };
 
 /** The stage D act kinds that name a session (plan D 2.2), one valid message of each. */
@@ -1871,5 +1881,81 @@ describe('parseControlRequest: POST /env-digest (issue #235, S2 8.3)', () => {
     for (const [body, kind] of cases) {
       assert.equal(refused(parseControlRequest('POST', '/env-digest', body)), kind, body);
     }
+  });
+});
+
+describe('parsePageMessage: chat-watch (S2 8.2.9)', () => {
+  const watch = (chats: unknown): ReturnType<typeof parsePageMessage> =>
+    page({ t: 'chat-watch', chats });
+  const ref = (n: number): { session: string; agent: string | null } => ({
+    session: S1,
+    agent: `agent${n}`,
+  });
+
+  test('an empty list stops the watching; one main chat and seven threads are the most', () => {
+    assert.deepEqual(watch([]), { ok: true, value: { t: 'chat-watch', chats: [] } });
+    const main = { session: S1, agent: null };
+    const eight = [main, ...[1, 2, 3, 4, 5, 6, 7].map(ref)];
+    assert.equal(watch(eight).ok, true);
+    assert.equal(refused(watch([...eight, ref(8)])), 'chat-watch.chats: too long');
+  });
+
+  test('a chat is a session and an agent id or null, nothing else', () => {
+    for (const wrong of [
+      { session: 'not-an-id', agent: null },
+      { session: S1 },
+      { agent: null },
+      { session: S1, agent: '' },
+      { session: S1, agent: '../x' },
+      { session: S1, agent: 'a/b' },
+      { session: S1, agent: 'a'.repeat(65) },
+      { session: S1, agent: 7 },
+      { session: S1, agent: null, [MARKER]: 1 },
+      null,
+      'x',
+    ]) {
+      refused(watch([wrong]));
+    }
+    assert.equal(watch([{ session: S1, agent: 'a'.repeat(64) }]).ok, true);
+    assert.equal(watch([{ session: S1, agent: 'Ab_9-z' }]).ok, true);
+  });
+
+  test('the same chat twice is refused, a main and a thread of one session are two chats', () => {
+    refused(watch([ref(1), ref(1)]));
+    refused(
+      watch([
+        { session: S1, agent: null },
+        { session: S1, agent: null },
+      ]),
+    );
+    assert.equal(watch([{ session: S1, agent: null }, ref(1)]).ok, true);
+  });
+
+  test('chats is a list, and nothing else is in the message', () => {
+    for (const wrong of [null, {}, 'x', 7]) refused(watch(wrong));
+    refused(page({ t: 'chat-watch' }));
+    refused(page({ t: 'chat-watch', chats: [], [MARKER]: 1 }));
+  });
+});
+
+describe('the chat feed types (checked by npm run typecheck)', () => {
+  test('the messages the page and the server send', () => {
+    const watching: ChatWatchMessage = { t: 'chat-watch', chats: [{ session: S1, agent: null }] };
+    const feed: ChatFeedMessage = {
+      t: 'chat',
+      session: S1,
+      agent: null,
+      epoch: 1,
+      version: 2,
+      reset: true,
+      messages: [
+        { id: 'a', v: 1, ts: null, role: 'user', text: 'alpha one' },
+        { id: 'b', v: 2, ts: 5, role: 'agent', text: 'beta' },
+      ],
+    };
+    const sent: ServerMessage = feed;
+    const received: PageMessage = watching;
+    assert.equal(sent.t, 'chat');
+    assert.equal(received.t, 'chat-watch');
   });
 });

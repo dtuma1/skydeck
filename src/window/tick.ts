@@ -3,7 +3,8 @@
  *
  * - Every second: attention's look at the live-session files (S2 10.3; plan B 2.7), then the
  *   keep-alive (S2 6.1, 6.2), the update check's offer (S2 16.5) and, from issue #234, the
- *   environment hint's (S2 5.2: it looks at the startup files once a minute).
+ *   environment hint's (S2 5.2: it looks at the startup files once a minute) and the fork's chat
+ *   feed (S2 8.2.9: the watched transcripts are read and the pages told what changed).
  * - Every second tick: the refresh every command runs (design 5.3), the settling of the terminals
  *   that ended since (S2 7.8), the rows loaded again by step 1's rule of the interactive list
  *   (A24), the mapping of the window's terminals to sessions (S2 7.5, 7.9) with the ended terminals
@@ -77,6 +78,9 @@ export interface TickDeps {
   /** F40: the later tries of the carry over's mark of the first start (carry-over.ts), offered
    *  every second; it does nothing once the mark is stored and never throws. */
   carryOver?: { tick(): void };
+  /** The fork's chat feed (S2 8.2.9): reads the watched transcripts and sends the pages their
+   *  changes, every second; it does nothing while no page watches a chat. */
+  chats?: { tick(): void };
 }
 
 export interface Tick {
@@ -445,6 +449,12 @@ export function createTick(deps: TickDeps): Tick {
     if (carryOver !== undefined) {
       await attempt('the carry over', () => {
         carryOver.tick();
+      });
+    }
+    const chats = deps.chats;
+    if (chats !== undefined) {
+      await attempt('the chats', () => {
+        chats.tick();
       });
     }
     if (now % 2 === 0 && !stopped) {

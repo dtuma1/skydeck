@@ -331,6 +331,8 @@ export async function startPages(
     envHint?: PagesDeps['envHint'];
     /** PagesDeps.colours (issue #205). */
     colours?: PagesDeps['colours'];
+    /** PagesDeps.chats (the fork's chat feed). */
+    chats?: PagesDeps['chats'];
   } = {},
 ): Promise<PagesFixture> {
   const d = testDeck(t);
@@ -380,6 +382,7 @@ export async function startPages(
     ...(options.update === undefined ? {} : { update: options.update }),
     ...(options.envHint === undefined ? {} : { envHint: options.envHint }),
     ...(options.colours === undefined ? {} : { colours: options.colours }),
+    ...(options.chats === undefined ? {} : { chats: options.chats }),
   });
   const listener = await platform.net.listenHttp(
     { host: '127.0.0.1', port: 0 },

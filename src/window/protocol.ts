@@ -7,13 +7,16 @@
  * dismiss-restore, the banner, and `POST /resume`, `/new` and `/restore` (plan C 2.2); follow-up
  * F36's are settings, setting-set and setting-default, the server's `settings` and the settings
  * screen's payload (S2 12.13); F38's are update-check and update-look, the server's `update` and
- * its payload (S2 16.5); issue #234's are env-hint-seen and the server's `env-hint` (S2 5.2).
+ * its payload (S2 16.5); issue #234's are env-hint-seen and the server's `env-hint` (S2 5.2); the
+ * fork's chat feed's are `chat-watch` and the server's `chat` (S2 8.2.9; docs/plans/chat-view.md).
  *
  * The validators read foreign input: they never throw and return `{ ok: false, kind }` with a fixed
  * kind that never quotes the input (plan A22), so a caller can log the kind. This module imports
  * nothing but the one session-id rule (`src/claude/session-id.ts`, which imports nothing; ruled by
  * the plan owner) and uses nothing the page's type check would not know (no `node:` modules).
  */
+import { isAgentId } from '../claude/chat-types.ts';
+import type { ChatMessage } from '../claude/chat-types.ts';
 import { isSessionId } from '../claude/session-id.ts';
 
 /** Nanoseconds since the Unix epoch, as a decimal string (messages never carry `bigint`). */
@@ -308,6 +311,21 @@ export interface ThemeMessage {
   t: 'theme';
   theme: ThemePayload;
 }
+/** One chat of the chat feed (S2 8.2.9): a session's main transcript, or one of its subagents'. */
+export interface ChatRefPayload {
+  session: string;
+  agent: string | null;
+}
+/** S2 8.2.8: above this many queued bytes (a snap's own not counted) a page gets no output and
+ *  no list until its socket has drained. */
+export const BEHIND_BYTES = 1024 * 1024;
+/** The most chats a page watches: its main chat and seven threads. */
+export const MAX_CHATS = 8;
+/** S2 8.2.9: the chats the page shows now (this list replaces the last); empty stops the feed. */
+export interface ChatWatchMessage {
+  t: 'chat-watch';
+  chats: ChatRefPayload[];
+}
 export type PageMessage =
   | HelloMessage
   | StartMessage
@@ -319,7 +337,8 @@ export type PageMessage =
   | InputMessage
   | ResizeMessage
   | ActMessage
-  | ThemeMessage;
+  | ThemeMessage
+  | ChatWatchMessage;
 
 // ---------------------------------------------------------------------------------------------
 // server → page
@@ -970,6 +989,21 @@ export interface NotifyMessage {
   reason: AttentionReason;
   detail: string | null;
 }
+/**
+ * S2 8.2.9: messages of the chat `session`/`agent`. `reset`: drop every message of the chat first
+ * (a first page, a new `epoch`, or a page that was behind); else these are the messages that
+ * changed, each to replace the one with its `id` or to follow the last. `version` is the latest
+ * `v` the server has.
+ */
+export interface ChatFeedMessage {
+  t: 'chat';
+  session: string;
+  agent: string | null;
+  epoch: number;
+  version: number;
+  reset: boolean;
+  messages: ChatMessage[];
+}
 export type ServerMessage =
   | ChallengeMessage
   | WelcomeMessage
@@ -984,7 +1018,8 @@ export type ServerMessage =
   | NotifyMessage
   | SettingsMessage
   | UpdateMessage
-  | EnvHintMessage;
+  | EnvHintMessage
+  | ChatFeedMessage;
 
 /** Output frames (S2 8.2.3): byte 1, the channel as 4-byte big-endian, the record's bytes.
  *  RangeError for a channel that is not a whole number 0–2³²−1. */
@@ -1161,6 +1196,19 @@ function object(fields: Record<string, Check>, optional: readonly string[] = [])
     return null;
   };
 }
+
+const AGENT: Check = (value, where) => {
+  if (typeof value !== 'string') return `${where}: wrong type`;
+  return isAgentId(value) ? null : `${where}: wrong value`;
+};
+const CHAT_REF = object({ session: SESSION, agent: nullable(AGENT) });
+const CHAT_REFS_LIST = list(CHAT_REF, false, false, MAX_CHATS);
+const CHAT_REFS: Check = (value, where) => {
+  const problem = CHAT_REFS_LIST(value, where);
+  if (problem !== null) return problem;
+  const keys = new Set((value as Fields[]).map((ref) => `${ref['session']}/${ref['agent'] ?? ''}`));
+  return keys.size === (value as unknown[]).length ? null : `${where}: wrong value`;
+};
 
 const UNFOLDED: Check = (value, where) => {
   if (!Array.isArray(value)) return `${where}: wrong type`;
@@ -1385,6 +1433,7 @@ const MESSAGES: Readonly<Record<string, Check>> = {
   },
   // Follow-up F13.
   theme: object({ t: ANY, theme: THEME }),
+  'chat-watch': object({ t: ANY, chats: CHAT_REFS }),
 };
 
 function parseJson(text: string): { ok: true; value: unknown } | { ok: false } {

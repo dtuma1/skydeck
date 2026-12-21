@@ -35,6 +35,7 @@ import { httpHandler, loadAssets } from './assets.ts';
 import { createTokens, ensureSecret, failureKind, raiseAlarm } from './auth.ts';
 import { isBusy } from './busy.ts';
 import { createCarryOver } from './carry-over.ts';
+import { createChats } from './chats.ts';
 import { controlHandler } from './control.ts';
 import { openLink } from './edge.ts';
 import { environmentTakenAt, serverEnvironment } from './env.ts';
@@ -1019,6 +1020,8 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       },
       openOrder: () => openOrder.ids(),
     });
+    // The fork's chat feed (S2 8.2.9): the pages' watched chats, read on the tick.
+    const chats = createChats({ files: fs, store: deck.store, log: quietLog });
     const pages = createPages({
       platform,
       port: () => boundPort,
@@ -1041,6 +1044,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       seen: attending.seen,
       update: () => updates.payload(),
       envHint: () => envHint.payload(),
+      chats,
       colours: (theme) => {
         themeFile.report(theme);
       },
@@ -1101,6 +1105,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       updates,
       envHint,
       carryOver,
+      chats,
     });
     tick = startedTick;
 

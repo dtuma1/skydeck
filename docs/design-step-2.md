@@ -226,7 +226,8 @@ Added to design 11:
 | `src/cli/env-diff.ts` | Issue #235 (5.2, 16.3): what the commands share when they name the variables the server's copy lacks or has with another value: the asking command's fresh random key (from `Platform.randomBytes`, in memory only) and the words of the line, every name sanitised in it. | platform (types), text |
 | `src/cli/fresh-shell.ts` | Issue #235 (5.2, 15.5, 16.3): the fresh login shell `doctor` starts inside the window — which shells (bash, zsh, fish by base name), the argument list and the command text with its two random markers, the small base environment, the one run through `Platform.runner` (a session of its own, stdin `/dev/null`, stderr dropped, the group killed at the limit), and the parse of what stands between the markers. Imported by `src/cli/window-checks.ts` only. | platform (types) |
 | `src/window/shells.ts` | Issue #199 (7.10): opening a session's shell — the refusals and their words, the program (`shellProgram`: the account's login shell or `/bin/sh`), the spec, the wait for its start. The end of a shell is the registry's (`terminals.ts`). | platform, `env.ts`, `frames.ts`, `hub.ts`'s types, `terminals.ts`, `end-session.ts`'s words |
-| `src/window/protocol.ts` | The messages of 8.2 and 8.3 as TypeScript types, with JSDoc the page's type check reads: the definition of every message's fields. | `src/claude/session-id.ts` only (the session-id rule; it imports nothing) |
+| `src/window/protocol.ts` | The messages of 8.2 and 8.3 as TypeScript types, with JSDoc the page's type check reads: the definition of every message's fields. | `src/claude/session-id.ts` and `src/claude/chat-types.ts` only (the session-id rule and the chat message model; both import nothing) |
+| `src/window/chats.ts` | The fork's chat feed (8.2.9, docs/plans/chat-view.md): the chats the pages watch, in memory only, read on the tick, and what each page was sent of each. | `src/claude/chat.ts`, store (its `transcripts` table, types), platform (`Files`), and `auth.ts`'s `failureKind` |
 | `src/window/frames.ts` | The keeper frames of 8.1: the byte layout the server and the keeper share, and parsers for the keeper's payloads. | `src/claude/session-id.ts` only |
 | `src/window/view/` | The page's view model as pure functions: sections, rows, the window's pull-request chip (12.3), attention, and through `search/` the blocks (the code's stacks), the switcher's ranking and the filter (12); from follow-up F37 the move of a session of Open by hand and the slots it gives out (`slot-moves.ts`, 12.9, 7.6); from follow-up F42 Open's order once a move made it the server's, the freeze and the places held after `/clear` (`open-sequence.ts`, 12.1); from follow-up F40 the parts of the offer to carry fields over after `/clear` (`carry-over.ts`, design 7.1: it imports no value). | sessions (types, and the pure `isListed` of `src/sessions/list.ts`), text, and design 7.3's order of the pull-request states, `CHIP_ORDER` of `src/github.ts`, so that the order has one place (stage D, plan D4); design 7.4's `matchesFilter` stays for `ls` and the interactive list, and the window's filter is 12.8's (stage E, plan E1) |
 | `src/window/view/search/` | The rules of search as pure functions (stage E, plan E1): the filter's words and chips (12.8), the blocks (12.2; the code calls them stacks), the switcher's ranking (12.8); `build.ts` calls them. No pattern is ever built from a search text. | values: its own files and `text`'s `sanitize` only; types: sessions, `protocol.ts`, `hub.ts`, `view/sections.ts` |
@@ -2213,7 +2214,9 @@ page puts it only into a text box's value, never into markup. From follow-up F15
 each as stored, so that a chip puts it into the flags field and a removal names it (12.6); the page
 sanitises it for show and writes it only as text or into the field's value. From follow-up F36 a
 setting's `value` too (12.13): as the file holds it, so that a field holds what the file holds;
-the page puts it only into a control's value, and shows the sanitised `valueText`.
+the page puts it only into a control's value, and shows the sanitised `valueText`. The fork's `chat`
+messages (8.2.9) are the other exception: a transcript's text as it is, so that Markdown and code
+arrive intact, which the page writes only as text nodes, never as markup.
 
 Page → server (after `hello` and `start`, 8.2.2):
 
@@ -2227,6 +2230,7 @@ Page → server (after `hello` and `start`, 8.2.2):
 | `input` | `term`, `data` | Typed text (UTF-8) for the terminal; `binary: true` when `data` is a byte string from xterm.js's binary channel (mouse reports). Makes this page the size owner. |
 | `resize` | `term`, `cols`, `rows` | The page's fitted size (8.2.6). |
 | `theme` | `theme` (`fg`, `bg`: each a text, checked exactly as `start.theme`, 8.2.2) | From follow-up F13: the page's colours changed while it is open — a pick of Mode or Colour theme in the settings screen's Appearance (from follow-up F39; before it the title bar's two switches), the same choice made in another window of the profile, or the system's scheme while the page follows it (12.1). The server keeps them for the page's next `focus`, and answers OSC 10 and 11 from them at once while the page is the one that had focus last (7.2); from issue #205 their word goes to the theme file then (7.2). |
+| `chat-watch` | `chats` (0 to 8 distinct `{ session, agent }`: a session id, and `null` for its main transcript or the id of one of its subagents) | The fork's chat feed (8.2.9): the chats the page shows now. The list replaces the last; empty stops the feed. Answered with `chat` messages, never with a `result`. |
 | `act` | `id`, `kind`, and the fields of the next table | An action (11, 12). The server answers `result` with the same `id`. |
 
 | `act` kind | Fields | Effect |
@@ -2307,6 +2311,7 @@ Server → page:
 | `settings` | Follow-up F36, 12.13: `settings`, the settings screen, to every page after a change: `path` (the file's), `backup` (where its copy goes), `exists`, `problem` (why the window changes nothing in the file until it is mended by hand, or null) and `settings`, in the server's table's order, each with `key`, `group`, `meaning`, `kind` (`change` or `show`), `names` (`program`, `folder` or `port` for a shown one, else null), `control` (`number`, `text` or `choice`), `choices`, `nullable`, `applies` (`now`, `restart`, `commands` or `install`), `default` and `defaultText`, `inFile`, `value` (exact) and `valueText`, `pending` (the running server uses another value) and `runningText`. Every text but `value` is sanitised. |
 | `update` | Follow-up F38, 16.5: `update`, the check for a newer skydeck, to a page right after its `start` and to every page on each change: `checking` (one runs), `check` (null: this server's own first check or look has not ended — it sends no stored outcome before), `checkedAtNs` (when the last check ended, whatever it found, or null), `fetchedAtNs` (when the last fetch that worked ended, or null) and `failure` (`{ atNs, line }` when the last check failed — its fetch, a git call of its look, or the check itself —, else null). `check` is `{ state: 'cannot', summary }` (the look could not tell: its line), `{ state: 'current', summary }` (`skydeck is up to date (<branch> at <version>, <id>, as <upstream>)`, or `nothing new on <upstream>: this checkout has <n> commits that it does not have`) or `{ state: 'available', summary, from, to, versions, upstream, notes, moreNotes, others, otherCount, upgradesDatabase, blocked }` (`<n> new commits on <upstream>`; `from` and `to` HEAD's and the new commit's full ids; `versions` their versions as the server writes them, `0.9.16 → 0.9.19` (one not known: its short id), or null when neither is known; `upstream` its short name; `notes` the notes of what is new the update brings, newest first, at most 20, each `{ title, paragraphs }` in runs `{ text, code }` cut by the server at the backticks, and `moreNotes` how many more; `others` the subjects of the newest commits that add none, at most 20, and `otherCount` how many there are; `upgradesDatabase` whether it changes the database's upgrade steps; `blocked` why it cannot be applied as it is, or null; 16.5 "What an update brings"). Milestone 2's three fields: `applying` (`{ to, sinceNs, name }` while an update started from a window runs — the commit's full id, since when, and how the running form names it, its version or else its short id —, else null), `log` (`<stateDir>/update.log`, what the page names while the server is away, 6.3) and `result` (`{ ok, text }`: how the last update from the window ended, `updated to <version>` or why not, until a page sends `update-seen`; else null). `version`: the version of the server's checkout (`0.9.16`, or `0.9.16+2`; 16.5 "The window's check"), read at the server's first tick and then from each look that gets as far as HEAD (a check, the dialog's look: a tag a check's fetch brought shows at once), for the settings screen; null until then, and when it has none. Every text sanitised and clipped to 300 characters (`result`'s to 600). |
 | `env-hint` | Issue #234, 5.2: `hint`, the bar of a changed startup file, to a page right after its `start` (after `update`) and to every page on each change: `{ file, takenAtNs }` — the startup file modified most recently after the server's environment was taken, `~/…` under the home and sanitised, and when that environment was taken (`envOrigin.atNs`) —, or null for no bar (sent at the `start` too, so that a page that reconnects to a server with a fresh environment loses a bar it still shows). |
+| `chat` | The fork's chat feed (8.2.9): `session`, `agent`, `epoch` (a whole number), `version` (the latest `v` of the chat), `reset`, `messages` (the chat's messages, `src/claude/chat-types.ts`). With `reset` the page drops the messages it has of that chat first. |
 | `notify` | `sessionId`, `title` (the row's, sanitised), `reason` (the kind: `asks`, `ended` or `finished`, 12.4; the page writes the words), `detail` (the row's attention detail, else null) (13). |
 | `notice` | `kind` (`keepalive-lost`, `keepalive-back`, `gap`, `newer-keeper`, `input-full`, `tick-failed`, `restore-progress`), `term` (the terminal a `gap`, `newer-keeper` or `input-full` notice concerns; null for the others), `text`. `tick-failed` ("skydeck could not refresh the list: <reason>; it tries again") is sent once when a tick fails (10.1) and not again until a tick has succeeded. `restore-progress`: one report line of a restore, sanitised, to every page, whoever asked for the restore (11.3, 12.7; stage C). |
 | `bye` | `reason` (5.5). |
@@ -2447,7 +2452,47 @@ of 7.5 MiB, or three of the image-like ones of 40–60 MiB, at once would be cut
 attaches its visible terminal first and the others one at a time, each after the previous `snap`
 has arrived (a named limit). These rules
 were ruled in plan task 17. A page attaches only to terminals it shows or has shown recently
-(12.6), so a hidden terminal costs nothing.
+(12.6), so a hidden terminal costs nothing. The fork's chat feed follows the same rule (8.2.9): the
+changes of a chat are dropped while the page is behind, and its full page goes out at the drain.
+
+#### 8.2.9 The chat feed (the fork)
+
+Fork only (docs/plans/chat-view.md, unit 1); upstream does not take it, as it relaxes principle 1.
+A session can be shown as a chat read from its transcript. The page tells the server which chats
+it shows, and the server sends their messages; no input goes the other way (the composer and the
+answer panel are later units).
+
+A chat is one transcript: `(session, agent)`, the main one of a session when `agent` is `null`, else
+the file of one of its subagents. The server finds the main transcript in the store's `transcripts`
+table (5.6) and a subagent's at `<folder of the main one>/<session>/subagents/agent-<agent>.jsonl`;
+an `agent` that is not a name of letters, digits, `_` and `-` (at most 64, the first not `_` or
+`-`) is refused by the validator. `src/claude/chat.ts` folds the transcript's records into messages
+(`src/claude/chat-types.ts`, the `ChatMessage` model of agent-sesh-manager, unchanged): a user
+prompt, an agent text, a thinking, a tool call with its result, and system lines (a compaction, a
+slash or `!` command and its output, an interruption, a notice, an error). Each message has an `id`
+and the version `v` at which it last changed: a tool result gives its call a new `v`. A thinking,
+a tool's input and its result are cut at 8,000 characters, and `more` says how many were cut. Of an
+image only its type and size are sent. Rows of a subagent are in its own file and marked sidechain,
+and only that file's chat shows them.
+
+The server holds, for each chat some page watches, its messages in memory; nothing of them is
+stored, logged or kept in a fixture (principle 4). Reading goes on from the byte the last read
+stopped at, once a second on the tick (10.1), and a last line without a newline is left for the
+next read. When the file shrinks or is replaced, or the transcript the list picks for the session
+(the newest, then the smaller path) is another file than the one read, the chat starts again under
+the next `epoch`. The first read of a newly watched chat runs synchronously in the message
+handler, like the tick's reads.
+
+A page that starts to watch a chat gets a `chat` with `reset` and all its messages at once, then,
+on each tick that changed it, a `chat` with the messages whose `v` is above the last it was sent,
+in the order of the transcript (the page replaces the message with the same `id`, or adds it at the
+end). A chat whose transcript does not exist yet gives an empty first page; its messages follow
+when it appears, as a full page, and so does a change of more than 1 MiB. A long chat goes out in
+several `chat` messages of about 256 KiB, the first with `reset` and the rest without, all with the
+same `version`. A full page counts like a `snap` toward 8.2.8's limits, and full pages written one
+after the other count as one: it is not counted toward the 1 MiB, and held back only while the page
+is behind. A chat the page no longer lists, or a page that closes, ends its watching, and a chat no page
+watches is dropped.
 
 ### 8.3 Command line and server
 

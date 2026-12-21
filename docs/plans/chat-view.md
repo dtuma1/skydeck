@@ -1,0 +1,56 @@
+# Fork plan: the chat view
+
+This plan belongs to the `dtuma1/skydeck` fork only. It ports the chat view, composer and answer
+panel of agent-sesh-manager (ASM, `~/projects/agent-sesh-manager`) to the window. Upstream is not
+expected to take it: it breaks principle 1 of [design.md](../design.md).
+
+## Goal
+
+A session in the window can show as a chat, read from its transcript, instead of as its terminal.
+The header has a Chat / Terminal switch for each session. In the chat, a composer types a prompt
+into the session's terminal, and an answer panel answers a permission request or an
+AskUserQuestion of the session.
+
+## Principles this plan changes
+
+- **Principle 1** (never re-implement the conversation) is relaxed: the chat is a second view of
+  the real `claude` program. The terminal stays, and every prompt still goes through it.
+- **Principle 4** (no conversation text stored) stays. The server reads transcript records into
+  memory for a watching page and sends them on. It writes no text to the store, the spool, a log
+  or a test fixture. Fixtures are synthetic.
+- **Principle 3** (the hook never waits) stays for `bin/skydeck-hook`. Answers use a separate
+  `http` hook that Claude Code calls directly; it is added only on window launches, through
+  `--settings`, never to `~/.claude/settings.json`.
+
+## Data shapes
+
+The chat message model is ASM's wire model (`api/openapi.yaml` `ChatMessage`), unchanged, so its
+parser and renderer port line by line:
+
+```ts
+type ChatMessage = UserMessage | AgentMessage | SystemMessage | ThinkingMessage | ToolMessage;
+// each has { id: string; v: number; ts: number | null; role: ... }
+// v is the transcript version at which the message last changed (a tool result bumps its tool).
+```
+
+A chat is one transcript file, `(sessionId, agentId | null)`. The server holds, for each watched
+chat, `{ epoch, version, offset, messages: Map<id, ChatMessage> }` in memory. The epoch changes
+when the file shrinks or is replaced; the page then drops what it has.
+
+## Units
+
+Each unit is one pull request on the fork, stacked in this order, and each ends green on
+`npm run check`.
+
+1. **Chat feed (server).** `src/claude/chat.ts`: transcript records to `ChatMessage` (port of ASM
+   `server/src/transcripts/chat.ts`), pure and incremental. `src/window/chats.ts`: the watched
+   chats and their tails, read on the tick. Protocol: the page watches at most one main chat and
+   its open threads; the server answers with a page of messages, then sends changes.
+2. **Chat view (page).** The header switch, `web/chat.js` (rows, groups, tool cards, threads),
+   Markdown to DOM with no `innerHTML`, and `web/chat.css` on the theme variables.
+3. **Composer.** A server act `send { term, text }` that writes `\x15` (clear the draft), the text
+   as a bracketed paste and `\r` to the session's terminal. Only for a session shown in the window.
+4. **Answer panel.** A `PermissionRequest` `http` hook on window launches, a token, held requests
+   in memory, `prompt` messages to the page and an `answer` act; nothing held outlives the request.
+
+Images, the slash menu and the Teams box come after unit 4, each as its own pull request.
