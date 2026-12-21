@@ -53,7 +53,9 @@ function drawInlines(doc, into, inlines) {
         }
         const el = /** @type {HTMLAnchorElement} */ (make(doc, 'a', 'md-link'));
         el.setAttribute('href', node.href);
-        el.target = '_blank';
+        if (/^https?:/i.test(node.href)) {
+          el.target = '_blank';
+        }
         el.rel = 'noopener noreferrer';
         drawInlines(doc, el, node.inlines);
         into.appendChild(el);

@@ -740,6 +740,9 @@ export function createChat(root, deps) {
    * @param {Event} event
    */
   function openLinkOf(event) {
+    if (event.type === 'auxclick' && /** @type {MouseEvent} */ (event).button !== 1) {
+      return;
+    }
     const target = event.target;
     if (!(target instanceof Element)) {
       return;

@@ -977,6 +977,46 @@ test('the chat view on the page', async (t) => {
     },
   );
 
+  await t.test('a right click on a link of a message opens nothing', async (t) => {
+    const l = await world(t, chromium);
+    l.list();
+    await clickRow(l.page, S1);
+    await l.page.locator('#cards .header-chat').click();
+    l.w.send(
+      frame(S1, null, 1, 1, true, [agent('a1', 'see [the docs](https://example.com/docs)')]),
+    );
+    const link = l.page.locator('#chat a.md-link');
+    await link.click({ button: 'right' });
+    await sleep(300);
+    assert.equal(l.w.sent.filter((message) => message['t'] === 'act').length, 0);
+    await link.click({ button: 'middle' });
+    const act = await l.w.act(1);
+    assert.equal(act['url'], 'https://example.com/docs');
+  });
+
+  await t.test('a mailto link stays in the page and is not opened in a new tab', async (t) => {
+    const l = await world(t, chromium);
+    l.list();
+    await clickRow(l.page, S1);
+    await l.page.locator('#cards .header-chat').click();
+    l.w.send(
+      frame(S1, null, 1, 1, true, [
+        agent('a1', 'write [me](mailto:a@b.co) or [see](https://example.com)'),
+      ]),
+    );
+    await l.page.locator('#chat a.md-link').first().waitFor({ timeout: PAGE_WAIT_MS });
+    const targets = await l.page.evaluate(() =>
+      [...document.querySelectorAll('#chat a.md-link')].map((a) => [
+        a.getAttribute('href'),
+        (a as HTMLAnchorElement).target,
+      ]),
+    );
+    assert.deepEqual(targets, [
+      ['mailto:a@b.co', ''],
+      ['https://example.com', '_blank'],
+    ]);
+  });
+
   await t.test('a long language word of a code block stays inside the block', async (t) => {
     const l = await world(t, chromium, { width: 1000, height: 600 });
     l.list();
