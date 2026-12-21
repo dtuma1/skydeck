@@ -37,6 +37,12 @@ const MAX_POPUP = 12;
 const HIGHLIGHT = /^ {2}❯ (\S+)/;
 /** A dialog's highlighted choice; a transcript's own prompts start at the first column. */
 const CHOICE = /^ +❯ /;
+const DIALOG_FOOTER = /esc to cancel|enter to confirm|enter to select/i;
+const MENU_FOOTER = /to navigate/;
+const isSearch = (text: string): boolean => text.trimStart().startsWith('⌕');
+/** A row under a box that only a dialog or a menu has: then the box is text the dialog shows. */
+const foreign = (text: string): boolean =>
+  CHOICE.test(text) || DIALOG_FOOTER.test(text) || MENU_FOOTER.test(text) || isSearch(text);
 
 const isBlank = (cell: ScreenCell): boolean => cell.chars.trim() === '';
 const textOf = (row: ScreenRow): string => row.map((cell) => cell.chars || ' ').join('');
@@ -76,19 +82,17 @@ function popupPick(rows: readonly ScreenRow[], top: number): string | null | und
   return undefined;
 }
 
-/** The screen without an input box: a menu (it says how to navigate) or a dialog, else unknown. */
+/**
+ * The screen without an input box: a menu (it says how to navigate, or it searches), a dialog (it
+ * says how to cancel, confirm or select, or has a choice), else unknown. AskUserQuestion's footer
+ * says both `enter to select` and how to navigate: a dialog.
+ */
 function withoutBox(texts: readonly string[]): PromptScreen {
   const footer = texts.findLast((text) => text.trim() !== '') ?? '';
-  if (texts.some((text) => text.trimStart().startsWith('⌕'))) {
+  if (texts.some(isSearch) || (MENU_FOOTER.test(footer) && !/enter to select/i.test(footer))) {
     return { kind: 'menu', box: null, pick: null };
   }
-  if (/to navigate/.test(footer) && !/to select/.test(footer)) {
-    return { kind: 'menu', box: null, pick: null };
-  }
-  if (
-    /esc to cancel|enter to confirm|to select/i.test(footer) ||
-    texts.some((t) => CHOICE.test(t))
-  ) {
+  if (DIALOG_FOOTER.test(footer) || texts.some((text) => CHOICE.test(text))) {
     return { kind: 'dialog' };
   }
   return { kind: 'unknown' };
@@ -96,7 +100,8 @@ function withoutBox(texts: readonly string[]): PromptScreen {
 
 /**
  * Reads the bottom of Claude Code's screen. Its input box is the last pair of full rules (`─`)
- * with a first row of `❯` or `!` and a no-break space; at most a footer follows it. A row of
+ * with a first row of `❯` or `!` and a no-break space; at most a footer follows it, without a
+ * dialog's or a menu's footer or choice (else the box is one a dialog shows). A row of
  * `  ❯ ` right over the box is a popup's highlighted entry (slash commands, files). Without a box,
  * a footer of `to navigate` or a `⌕` search row is a menu, one of `esc to cancel`, `enter to
  * confirm` or an indented `❯` choice a dialog.
@@ -109,7 +114,8 @@ export function readPromptScreen(rows: readonly ScreenRow[]): PromptScreen {
   const top = rules.at(-2);
   if (bottom === undefined || top === undefined || bottom - top < 2) return withoutBox(texts);
   const footer = texts.slice(bottom + 1).filter((text) => text.trim() !== '');
-  const box = footer.length <= MAX_FOOTER ? boxOf(rows.slice(top + 1, bottom)) : null;
+  const own = footer.length <= MAX_FOOTER && !footer.some(foreign);
+  const box = own ? boxOf(rows.slice(top + 1, bottom)) : null;
   if (box === null) return withoutBox(texts);
   const pick = popupPick(rows, top);
   return pick === undefined ? { kind: 'input', box } : { kind: 'menu', box, pick };

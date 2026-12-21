@@ -81,6 +81,13 @@ describe(`readPromptScreen on Claude Code ${VERSION}'s screens`, () => {
     });
   });
 
+  test('a box printed inside a dialog (its command preview) is the dialog, not the prompt', async () => {
+    const rule = '─'.repeat(80);
+    const fake = [rule, ' Bash command', rule, '❯\u00a0', rule, ' Do you want to proceed?'];
+    const lines = `${[...fake, ' ❯ 1. Yes', '   2. No', '', ' esc to cancel'].join('\n')}\n`;
+    assert.deepEqual(readPromptScreen(await rowsOf(lines)), { kind: 'dialog' });
+  });
+
   test('a screen that is not Claude Code is unknown', async () => {
     assert.deepEqual(await fixture('shell-prompt'), { kind: 'unknown' });
     assert.deepEqual(readPromptScreen([]), { kind: 'unknown' });
