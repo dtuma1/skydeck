@@ -2480,17 +2480,18 @@ stored, logged or kept in a fixture (principle 4). Reading goes on from the byte
 stopped at, once a second on the tick (10.1), and a last line without a newline is left for the
 next read. When the file shrinks or is replaced, or the transcript the list picks for the session
 (the newest, then the smaller path) is another file than the one read, the chat starts again under
-the next `epoch`. The
-first read of a newly watched chat runs synchronously in the message handler, like the tick's reads.
+the next `epoch`. The first read of a newly watched chat runs synchronously in the message
+handler, like the tick's reads.
 
 A page that starts to watch a chat gets a `chat` with `reset` and all its messages at once, then,
 on each tick that changed it, a `chat` with the messages whose `v` is above the last it was sent,
 in the order of the transcript (the page replaces the message with the same `id`, or adds it at the
 end). A chat whose transcript does not exist yet gives an empty first page; its messages follow
-when it appears, as a full page, and so does a change of more than 1 MiB. A long chat goes out in several `chat` messages of about 256 KiB, the first with
-`reset` and the rest without, all with the same `version`. A full page counts like a `snap` toward
-8.2.8's limits, and full pages written one after the other count as one: it is not counted toward the 1 MiB, and held back only while the page is behind.
-A chat the page no longer lists, or a page that closes, ends its watching, and a chat no page
+when it appears, as a full page, and so does a change of more than 1 MiB. A long chat goes out in
+several `chat` messages of about 256 KiB, the first with `reset` and the rest without, all with the
+same `version`. A full page counts like a `snap` toward 8.2.8's limits, and full pages written one
+after the other count as one: it is not counted toward the 1 MiB, and held back only while the page
+is behind. A chat the page no longer lists, or a page that closes, ends its watching, and a chat no page
 watches is dropped.
 
 ### 8.3 Command line and server
