@@ -31,6 +31,10 @@ const MAX_DEPTH = 16;
 const MAX_OPEN = 100;
 /** How far a link's destination may reach. */
 const MAX_DEST = 1000;
+/** The most columns of a table; the text of the cells past it joins the last one. */
+const MAX_COLUMNS = 64;
+/** The most cells of a table; the lines past it are a paragraph. */
+const MAX_CELLS = 20000;
 const SPECIAL = /[\\`*_~[\]<\nh]/g;
 const ESCAPABLE = /[!-/:-@[-`{-~]/;
 const SPACE = /\s/;
@@ -446,6 +450,16 @@ function splitRow(row) {
 }
 
 /**
+ * @param {string[]} cells
+ * @returns {string[]} at most MAX_COLUMNS cells
+ */
+function capCells(cells) {
+  if (cells.length <= MAX_COLUMNS) return cells;
+  const last = cells.slice(MAX_COLUMNS - 1).join(' | ');
+  return [...cells.slice(0, MAX_COLUMNS - 1), last];
+}
+
+/**
  * @param {string} header
  * @param {string} delim
  * @returns {Align[] | null} the columns' alignment when the two lines open a table
@@ -461,7 +475,7 @@ function tableAlign(header, delim) {
     if (m === null) return null;
     align.push(m[1] && m[2] ? 'center' : m[2] ? 'right' : m[1] ? 'left' : null);
   }
-  return align;
+  return align.slice(0, MAX_COLUMNS);
 }
 
 /**
@@ -560,17 +574,26 @@ function parseBlocks(lines, depth) {
     const align = tableAlign(line, lines[i + 1] ?? '');
     if (align !== null) {
       flush();
-      const head = splitRow(line).map(parseInlines);
+      const head = capCells(splitRow(line)).map(parseInlines);
       const rows = [];
+      const room = Math.floor(MAX_CELLS / align.length) - 1;
       i += 2;
-      while (i < lines.length) {
+      while (i < lines.length && rows.length < room) {
         const text = lines[i] ?? '';
         if (text.trim() === '' || startsBlock(text)) break;
-        const cells = splitRow(text);
+        const cells = capCells(splitRow(text));
         rows.push(align.map((_, c) => parseInlines(cells[c] ?? '')));
         i++;
       }
       blocks.push({ type: 'table', align, head, rows });
+      const rest = [];
+      while (i < lines.length) {
+        const text = lines[i] ?? '';
+        if (text.trim() === '' || startsBlock(text)) break;
+        rest.push(text);
+        i++;
+      }
+      if (rest.length > 0) blocks.push({ type: 'paragraph', inlines: paragraphInlines(rest) });
       continue;
     }
     if (QUOTE.test(line)) {

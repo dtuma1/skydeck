@@ -325,12 +325,20 @@ describe('parseMarkdown on long and hostile text', () => {
     return performance.now() - start;
   }
 
-  test('a 200 KB mixed message parses in well under 100 ms', () => {
+  function best(text: string, rounds = 5): number {
+    let ms = Infinity;
+    for (let round = 0; round < rounds; round++) ms = Math.min(ms, timed(text));
+    return ms;
+  }
+
+  test('a 200 KB mixed message parses in time linear to a 20 KB one', () => {
     let text = '';
     while (text.length < 200_000) text += PIECES[text.length % PIECES.length];
-    timed(text.slice(0, 20_000));
-    const ms = Math.min(timed(text), timed(text), timed(text));
-    assert.ok(ms < 100, `took ${ms} ms`);
+    const small = text.slice(0, 20_000);
+    timed(small);
+    const base = Math.max(best(small), 0.5);
+    const ms = best(text, 3);
+    assert.ok(ms < base * 40, `took ${ms} ms against ${base} ms for a tenth`);
   });
 
   for (const [name, unit] of [
@@ -355,10 +363,59 @@ describe('parseMarkdown on long and hostile text', () => {
       const text = unit.repeat(Math.ceil(200_000 / unit.length));
       const small = unit.repeat(Math.ceil(20_000 / unit.length));
       timed(small);
-      const ms = Math.min(timed(text), timed(text));
-      assert.ok(ms < 500, `took ${ms} ms`);
+      const base = Math.max(best(small), 0.5);
+      const ms = best(text, 3);
+      assert.ok(ms < base * 40, `took ${ms} ms against ${base} ms for a tenth`);
     });
   }
+
+  function cellsOf(text: string): { columns: number; cells: number; rest: string[] } {
+    const blocks = parseMarkdown(text);
+    let cells = 0;
+    let columns = 0;
+    const rest: string[] = [];
+    for (const block of blocks) {
+      if (block.type === 'table') {
+        columns = Math.max(columns, block.head.length);
+        cells += block.head.length + block.rows.reduce((sum, row) => sum + row.length, 0);
+      } else if (block.type === 'paragraph') {
+        rest.push(JSON.stringify(block.inlines));
+      }
+    }
+    return { columns, cells, rest };
+  }
+
+  test('a table has at most 64 columns and the text past them joins the last cell', () => {
+    const head = Array.from({ length: 70 }, (_, c) => `h${c}`);
+    const text = `|${head.join('|')}|\n|${head.map(() => '-').join('|')}|\n|${head.map((_, c) => c).join('|')}|`;
+    const [table] = parseMarkdown(text);
+    assert.equal(table?.type, 'table');
+    if (table?.type !== 'table') return;
+    assert.equal(table.head.length, 64);
+    assert.equal(table.align.length, 64);
+    assert.equal(table.rows[0]?.length, 64);
+    assert.equal(JSON.stringify(table.head[63]).includes('h69'), true);
+    assert.equal(JSON.stringify(table.rows[0]?.[63]).includes('69'), true);
+  });
+
+  test('a wide and tall table stays within its cells and as fast as a small one', () => {
+    const wide = (n: number) => {
+      const head = `|${'a|'.repeat(n)}`;
+      const delim = `|${'-|'.repeat(n)}`;
+      return `${head}\n${delim}\n${'|x\n'.repeat(n)}`;
+    };
+    const small = wide(60);
+    const big = wide(2000);
+    assert.ok(big.length < 15_000, `${big.length} chars`);
+    timed(small);
+    const base = Math.max(best(small), 0.5);
+    const ms = best(big, 3);
+    assert.ok(ms < base * 100, `took ${ms} ms against ${base} ms`);
+    const got = cellsOf(big);
+    assert.equal(got.columns, 64);
+    assert.ok(got.cells <= 20_000, `${got.cells} cells`);
+    assert.ok(got.rest.length > 0, 'the rows past the cap are a paragraph');
+  });
 
   test('never throws on random strings', () => {
     const alphabet = '*_~`[]()<>!#|-+.:\\\n \t>1abcx"\'h/\u00e9\ud83d\ude00\ud83d';
