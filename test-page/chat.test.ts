@@ -649,6 +649,30 @@ test('the chat view on the page', async (t) => {
   );
 
   await t.test(
+    'a row opened in one session is not open in another, and is again on return',
+    async (t) => {
+      const l = await world(t, chromium);
+      l.list();
+      const same = [user('u1', 'go'), tool('t1', 2, 'out')];
+      await clickRow(l.page, S1);
+      await l.page.locator('#cards .header-chat').click();
+      l.w.send(frame(S1, null, 1, 2, true, same));
+      await l.page.locator('#chat .chat-line').click();
+      await l.page.locator('#chat .chat-body').waitFor({ timeout: PAGE_WAIT_MS });
+
+      await clickRow(l.page, S2);
+      await l.page.locator('#cards .header-chat').click();
+      l.w.send(frame(S2, null, 1, 2, true, same));
+      await l.page.locator('#chat .chat-line').waitFor({ timeout: PAGE_WAIT_MS });
+      assert.equal(await l.page.locator('#chat .chat-body').count(), 0);
+
+      await clickRow(l.page, S1);
+      l.w.send(frame(S1, null, 2, 2, true, same));
+      await l.page.locator('#chat .chat-body').waitFor({ timeout: PAGE_WAIT_MS });
+    },
+  );
+
+  await t.test(
     'the key bar names the chat while it shows, and the header Shell turns the chat off and shows the shell that was shown before it',
     async (t) => {
       const page = await newPage(t, chromium);

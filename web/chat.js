@@ -222,8 +222,10 @@ export function createChat(root, deps) {
   let feeds = new Map();
   /** @type {Set<string>} */
   const threads = new Set();
-  /** @type {Set<string>} */
-  const opened = new Set();
+  /** @type {Map<string, Set<string>>} */
+  const openedBy = new Map();
+  /** The ids of the rows opened in the session shown. @type {Set<string>} */
+  let opened = new Set();
   /** @type {Map<string, { host: HTMLElement, rows: Rows, note: HTMLElement }>} */
   const views = new Map();
   /** @type {Map<HTMLElement, ReturnType<typeof setTimeout>>} */
@@ -790,6 +792,12 @@ export function createChat(root, deps) {
     show(id, working = false) {
       if (id !== session) {
         session = id;
+        if (id === null) {
+          opened = new Set();
+        } else {
+          opened = openedBy.get(id) ?? new Set();
+          openedBy.set(id, opened);
+        }
         threads.clear();
         views.clear();
         mainRows.clear();
