@@ -1100,6 +1100,46 @@ test('the chat view on the page', async (t) => {
     },
   );
 
+  await t.test('toggling the tool calls gives a header its spacing', async (t) => {
+    const l = await world(t, chromium);
+    l.list((row) => {
+      if (row['id'] === S1) row['state'] = 'working';
+    });
+    await clickRow(l.page, S1);
+    await l.page.locator('#cards .header-chat').click();
+    const late = T0 + 10 * 60_000;
+    l.w.send(frame(S1, null, 1, 2, true, [thinking('k1', 'idea'), agent('a1', 'reply', 2, late)]));
+    const button = l.page.locator('#chat .chat-tools');
+    assert.equal(await button.getAttribute('aria-pressed'), 'true');
+    await untilRows(l.page, 5);
+    await button.click();
+    await untilRows(l.page, 3);
+    assert.match((await rows(l.page))[0] ?? '', /chat-first/);
+    await button.click();
+    await untilRows(l.page, 5);
+    const on = await rows(l.page);
+    assert.match(on[2] ?? '', /chat-group-start/);
+    assert.doesNotMatch(on[2] ?? '', /chat-first/);
+  });
+
+  await t.test('toggling the tool calls changes the spacing of the working row', async (t) => {
+    const l = await world(t, chromium);
+    l.list((row) => {
+      if (row['id'] === S1) row['state'] = 'working';
+    });
+    await clickRow(l.page, S1);
+    await l.page.locator('#cards .header-chat').click();
+    l.w.send(frame(S1, null, 1, 1, true, [thinking('k1', 'idea')]));
+    const button = l.page.locator('#chat .chat-tools');
+    await untilRows(l.page, 3);
+    await button.click();
+    await untilRows(l.page, 1);
+    assert.match((await rows(l.page))[0] ?? '', /chat-first/);
+    await button.click();
+    await untilRows(l.page, 3);
+    assert.doesNotMatch((await rows(l.page))[2] ?? '', /chat-first/);
+  });
+
   await t.test('a long language word of a code block stays inside the block', async (t) => {
     const l = await world(t, chromium, { width: 1000, height: 600 });
     l.list();

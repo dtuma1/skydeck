@@ -240,7 +240,7 @@ export function createChat(root, deps) {
   function signatureOf(item) {
     switch (item.kind) {
       case 'header':
-        return `${item.model ?? ''}|${item.ts ?? ''}`;
+        return `${item.model ?? ''}|${item.ts ?? ''}|${item.gap}`;
       case 'message': {
         const m = item.message;
         const waits = m.role === 'tool' && m.result === null;
@@ -251,7 +251,7 @@ export function createChat(root, deps) {
         return `${item.call.v}|${waits ? busy : ''}|${threads.has(item.agent)}|${threads.size >= MAX_THREADS}|${item.gap}`;
       }
       case 'working':
-        return `${item.tool?.id ?? ''}|${item.tool?.summary ?? ''}`;
+        return `${item.tool?.id ?? ''}|${item.tool?.summary ?? ''}|${item.gap}`;
     }
   }
 
