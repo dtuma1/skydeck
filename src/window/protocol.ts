@@ -159,8 +159,8 @@ export interface ResizeMessage {
  *  `text`. What a favourite may be is the server's rule (src/window/favourites.ts).
  *
  *  Fork plan unit 3 (S2 12.6): `send` types the prompt `text` (at most 64 KiB) into the window's
- *  terminal `term`: the server clears Claude's draft, pastes the text and presses Enter
- *  (src/window/send.ts); the text is never stored or logged.
+ *  terminal `term`: only into Claude Code's empty input box, the text as a paste, and Enter only
+ *  once the box shows it (src/window/send.ts); the text is never stored or logged.
  *
  *  F30: `end-session` is the dialog's `End session and mark done` for the session `sessionId`
  *  that the window's terminal `term` holds: the server marks it done and hangs its program up

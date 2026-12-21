@@ -55,11 +55,18 @@ Each unit is one pull request on the fork, stacked in this order, and each ends 
    a button above the chat, kept in `localStorage`, since the window has no such setting; no
    message-level Copy, no Teams block for pull requests, no chips for links, paths or tickets, no
    image previews (an image is a line with its type and size), no key for the switch.
-3. **Composer.** A server act `send { term, text }` that writes `\x15\x15` (clear the draft), the
-   text as a bracketed paste (ESC and other controls but LF and tab stripped from it) and, 500 ms
-   later, `\r` to the session's terminal. Only for a running terminal of the window, and refused
-   while the session's live status is `waiting` (a dialog is open). A busy session takes it (Claude
-   queues it). The page's box keeps its drafts and the pending prompt in memory only.
+3. **Composer.** A server act `send { term, text }` that types the text (ESC and other controls
+   but LF and tab stripped from it) into the session's terminal as a bracketed paste, and then
+   `\r`. It sends only into Claude Code's empty input box, read from the terminal's screen
+   (`src/claude/prompt-screen.ts`, a Claude Code format), with the session's live status read at
+   that moment not `waiting`: a dialog, a menu, a draft, shell mode or another screen refuses it,
+   nothing written. No `\x15` (Ctrl+U clears one line only, and means other things in a menu): a
+   draft in the terminal is the user's to send or clear. Enter goes only once the box shows the
+   text and a second look finds the same session and program, no `waiting` status and the box
+   still there; else nothing more is written and the result is `typed` (the text is in the
+   terminal, not sent). A busy session takes it (Claude queues it). The page's box keeps its drafts
+   and the pending prompt in memory only; the pending prompt is matched by the chat's order, not
+   by a clock.
 4. **Answer panel.** A `PermissionRequest` `http` hook on window launches, a token, held requests
    in memory, `prompt` messages to the page and an `answer` act; nothing held outlives the request.
 
