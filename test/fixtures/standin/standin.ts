@@ -534,11 +534,7 @@ function clearSession(): void {
   writeLive();
 }
 
-// ---------------------------------------------------------------------------------------------
-// Box mode (`/box`, fork plan unit 3): Claude Code's input box as the composer reads it
-// (src/claude/prompt-screen.ts), with a bracketed paste put into it, a dialog and a menu. Enter
-// in the box runs a command or clears it; Enter in the dialog answers it; Ctrl+U clears a line.
-
+/** Box mode (`/box`): Claude Code's input box as src/claude/prompt-screen.ts reads it. */
 let boxed = false;
 let boxText = '';
 let view: 'box' | 'dialog' | 'menu' = 'box';
