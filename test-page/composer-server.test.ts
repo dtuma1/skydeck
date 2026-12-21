@@ -1,0 +1,60 @@
+import assert from 'node:assert/strict';
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+
+import { controlClient } from '../src/window/client.ts';
+import { S1 } from '../test/helpers/platform.ts';
+import { startTestServer } from '../test/helpers/window.ts';
+import { browser, newPage } from './helpers/browser.ts';
+import { connection, pageUrl, PAGE_WAIT_MS, RECORDER } from './helpers/shell.ts';
+import { hexOf, inputOf, resumeHere, until } from './helpers/terminal.ts';
+
+test('the composer types into a real terminal of a real server, and the chat shows the prompt once the transcript has it', async (t) => {
+  const chromium = await browser(t);
+  const page = await newPage(t, chromium);
+  await page.addInitScript(RECORDER);
+  const started = await startTestServer(t);
+  const { d } = started;
+  d.resumable(S1);
+  const { token } = await controlClient(d.platform.net, d.files.serverSock).token(30);
+  await page.goto(pageUrl(started.server.port, token));
+  await connection(page, 'open');
+  await resumeHere(page, S1);
+
+  await page.locator('#cards .header-chat').click();
+  const box = page.locator('#chat .composer-input');
+  await box.waitFor({ timeout: PAGE_WAIT_MS });
+  await until(
+    async () => !(await box.isDisabled()),
+    `the box is on: ${await page.locator('#chat .composer-note').textContent()}`,
+  );
+
+  const record = d.platform.env['STANDIN_RECORD'] as string;
+  const before = inputOf(record, S1);
+  await box.click();
+  await page.keyboard.type('check the build');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('then \u001b[201~tell me');
+  await page.keyboard.press('Enter');
+
+  const expected = `15151b5b3230307e${hexOf('check the build\nthen [201~tell me')}1b5b3230317e0d`;
+  await until(() => inputOf(record, S1).slice(before.length).endsWith(expected), 'the bytes');
+  assert.equal(inputOf(record, S1).slice(before.length), expected);
+  await until(async () => (await box.inputValue()) === '', 'the box clears');
+  assert.equal(await page.locator('#chat .chat-pending').count(), 1);
+
+  const transcript = join(d.s.claudeHome, 'projects', 'project', `${S1}.jsonl`);
+  appendFileSync(
+    transcript,
+    `${JSON.stringify({
+      uuid: 'row-sent',
+      type: 'user',
+      sessionId: S1,
+      timestamp: new Date().toISOString(),
+      message: { role: 'user', content: 'check the build\nthen [201~tell me' },
+    })}\n`,
+  );
+  await until(async () => (await page.locator('#chat .chat-pending').count()) === 0, 'it left');
+  assert.equal(await page.locator('#chat .chat-rows .chat-bubble-user').count(), 1);
+});

@@ -133,7 +133,10 @@ test('the composer under the chat', async (t) => {
     async (t) => {
       const l = await world(t, chromium);
       l.list((row) => {
-        if (row['id'] === S2) row['state'] = 'waiting';
+        if (row['id'] === S2) {
+          row['state'] = 'waiting';
+          row['attention'] = { reason: 'asks', detail: null, sinceNs: null };
+        }
       });
       await showChat(l, S3);
       assert.equal(await box(l).isDisabled(), true);

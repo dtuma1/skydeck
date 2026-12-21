@@ -50,7 +50,7 @@ export function composerMode(pane) {
       if (pane.term.state !== 'running') {
         return off(COMPOSER_TEXTS.notReady);
       }
-      if (pane.row?.state === 'waiting') {
+      if (pane.row?.attention?.reason === 'asks') {
         return off(COMPOSER_TEXTS.waiting);
       }
       return {
@@ -83,13 +83,16 @@ export function isSendKey(event) {
 }
 
 /**
- * The text as the server will read it: line ends are LF and the ends are trimmed. Empty means
+ * The text as the server will read it: line ends are LF, controls but LF and tab are dropped and the ends are trimmed. Empty means
  * nothing to send.
  * @param {string} text
  * @returns {string}
  */
 export function promptOf(text) {
-  return text.replace(/\r\n?/g, '\n').trim();
+  return text
+    .replace(/\r\n?/g, '\n')
+    .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '')
+    .trim();
 }
 
 /**

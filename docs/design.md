@@ -49,6 +49,9 @@ section first.
    `spool/bad/` for diagnosis and removed after seven days; a leftover temporary file is removed
    after one hour. An argument that follows a flag skydeck does not know is dropped; the flag's
    name is kept so that a resume can say it was not passed on.
+   The fork's chat composer types a prompt into a terminal; its text exists only in memory (the
+   page's box and drafts, the server for the moment of the send) and is never written to a file,
+   the store, a log, `localStorage` or a fixture.
 5. **Resume by id, with the session's own launch command.** Never by name (names are not unique).
    skydeck never adds a permission flag that the session was not started with.
 6. **Nothing is destroyed or moved automatically.** "Done" only hides; "Parked" only sets a

@@ -37,6 +37,15 @@ describe('composerMode', () => {
     });
     assert.match(COMPOSER_TEXTS.placeholder, /queues while Claude works/);
   });
+  test('an idle session (row state waiting, no dialog) takes it', () => {
+    const pane: Pane = {
+      kind: 'terminal',
+      row: row({ state: 'waiting' }),
+      term: term('running'),
+      ended: false,
+    };
+    assert.equal(composerMode(pane).enabled, true);
+  });
   test('a busy session takes it too', () => {
     const pane: Pane = {
       kind: 'terminal',
@@ -56,7 +65,15 @@ describe('composerMode', () => {
         COMPOSER_TEXTS.notReady,
       ],
       [
-        { kind: 'terminal', row: row({ state: 'waiting' }), term: term('running'), ended: false },
+        {
+          kind: 'terminal',
+          row: row({
+            state: 'waiting',
+            attention: { reason: 'asks', detail: null, sinceNs: null },
+          }),
+          term: term('running'),
+          ended: false,
+        },
         COMPOSER_TEXTS.waiting,
       ],
       [{ kind: 'none' }, COMPOSER_TEXTS.none],
@@ -101,6 +118,7 @@ describe('promptOf', () => {
   test('line ends become LF and the ends are trimmed', () => {
     assert.equal(promptOf('  a\r\nb\rc \n'), 'a\nb\nc');
     assert.equal(promptOf(' \n\t '), '');
+    assert.equal(promptOf('a\x1b[201~b\x07\tc'), 'a[201~b\tc');
   });
 });
 

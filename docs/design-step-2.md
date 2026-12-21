@@ -53,7 +53,10 @@ Design 2 still holds, with these amendments. Each is a change to design 2 made b
   written to a file, the store or a log by skydeck. A session's shell (issue #199, 7.10) is a
   terminal in this: its screen and what is typed into it are in memory only, and nothing of a
   shell — not its folder, its program's path or its commands — is stored or logged; logs name it
-  by its id. Logs name terminals by id and record an error
+  by its id. The fork's chat composer (12.6) is a text typed into a terminal too: the text of a
+  prompt lives only in the page's memory (its box, its drafts, its pending prompt) and, for the
+  moment of a send, in the server's, and is never written to a file, the store, a log,
+  `localStorage` or a fixture. Logs name terminals by id and record an error
   caused by a peer's data by its kind only, never by its message (5.2), because an error message
   can quote the data (Node.js's `JSON.parse` error quotes its input).
   **Crash dumps** are the one way memory can reach a file: on WSL a crashing process's core dump is
@@ -228,12 +231,14 @@ Added to design 11:
 | `src/window/shells.ts` | Issue #199 (7.10): opening a session's shell — the refusals and their words, the program (`shellProgram`: the account's login shell or `/bin/sh`), the spec, the wait for its start. The end of a shell is the registry's (`terminals.ts`). | platform, `env.ts`, `frames.ts`, `hub.ts`'s types, `terminals.ts`, `end-session.ts`'s words |
 | `src/window/protocol.ts` | The messages of 8.2 and 8.3 as TypeScript types, with JSDoc the page's type check reads: the definition of every message's fields. | `src/claude/session-id.ts` and `src/claude/chat-types.ts` only (the session-id rule and the chat message model; both import nothing) |
 | `src/window/chats.ts` | The fork's chat feed (8.2.9, docs/plans/chat-view.md): the chats the pages watch, in memory only, read on the tick, and what each page was sent of each. | `src/claude/chat.ts`, store (its `transcripts` table, types), platform (`Files`), and `auth.ts`'s `failureKind` |
+| `src/window/send.ts` | The fork's chat composer's `send` (8.2.3, 12.6): the cleaned text, the bytes written, the refusals and their words, one send at a time for a terminal; the text exists only in memory. | `hub.ts`'s types, `end-session.ts`'s `RESTARTING`, platform (`Clock`) |
 | `src/window/frames.ts` | The keeper frames of 8.1: the byte layout the server and the keeper share, and parsers for the keeper's payloads. | `src/claude/session-id.ts` only |
 | `src/window/view/` | The page's view model as pure functions: sections, rows, the window's pull-request chip (12.3), attention, and through `search/` the blocks (the code's stacks), the switcher's ranking and the filter (12); from follow-up F37 the move of a session of Open by hand and the slots it gives out (`slot-moves.ts`, 12.9, 7.6); from follow-up F42 Open's order once a move made it the server's, the freeze and the places held after `/clear` (`open-sequence.ts`, 12.1); from follow-up F40 the parts of the offer to carry fields over after `/clear` (`carry-over.ts`, design 7.1: it imports no value). | sessions (types, and the pure `isListed` of `src/sessions/list.ts`), text, and design 7.3's order of the pull-request states, `CHIP_ORDER` of `src/github.ts`, so that the order has one place (stage D, plan D4); design 7.4's `matchesFilter` stays for `ls` and the interactive list, and the window's filter is 12.8's (stage E, plan E1) |
 | `src/window/view/search/` | The rules of search as pure functions (stage E, plan E1): the filter's words and chips (12.8), the blocks (12.2; the code calls them stacks), the switcher's ranking (12.8); `build.ts` calls them. No pattern is ever built from a search text. | values: its own files and `text`'s `sanitize` only; types: sessions, `protocol.ts`, `hub.ts`, `view/sections.ts` |
 | `web/` | The page: `index.html`, plain JavaScript modules with JSDoc types (checked by `tsc`), CSS, and two classic scripts, `web/theme-early.js`, that puts the stored choices of the theme's Mode and colour themes on the page before its first paint (12.1; follow-up F13), and `web/list-width-early.js`, that puts the list's stored width there (12.1; issue #192). No bundler, no build step: the files are served as they are. | `vendor/xterm/` |
 | `web/keys.js` | The key table (12.9) and the terminal key mapping (9.1), as pure functions. | — |
 | `web/chat.js`, `web/chat-text.js`, `web/chat-feed.js`, `web/markdown.js`, `web/markdown-view.js` | The fork's chat view (12.6, docs/plans/chat-view.md): the panel and its rows (`chat.js`), its words, grouping, tool states, the switch's rule and what is kept in `localStorage` (`chat-text.js`, pure), the merge of the server's `chat` messages by epoch, version and id (`chat-feed.js`, pure), and a message's Markdown as blocks (`markdown.js`, pure) and as DOM made with `createElement` and `textContent` only (`markdown-view.js`). The page draws what the server sends and decides nothing of the conversation. | `chat.js`: the other four; `chat-text.js`: `pane.js`'s types; `chat-feed.js`: types only |
+| `web/composer.js`, `web/composer-text.js` | The fork's composer (12.6): the box under the chat (`composer.js`), and its rules as pure functions (`composer-text.js`): the mode (on, or off with its reason) for a pane, the send key, the text as sent, the drafts of the sessions in memory, and which sends the transcript still lacks. | `composer.js`: `composer-text.js`; `composer-text.js`: `pane.js`'s types |
 | `web/carry-over.js`, `web/carry-over-text.js` | Follow-up F40 (12.6, 12.9): the bar that offers to carry fields over after `/clear`, and its words as pure functions. The page draws the server's offer and sends one act; it decides nothing. | `web/carry-over.js`: `web/carry-over-text.js` only |
 | `web/update.js`, `web/update-text.js` | Follow-up F38 (12.1, 12.13, 16.5): the dialog of `Update available`, and its words and the lines of the settings screen's group Updates as pure functions. They put the server's texts into sentences and decide nothing. | `web/format.js` |
 | `web/env-hint-text.js` | Issue #234 (5.2, 12.1): the words of the bar of a changed startup file, as parts (the file and the command as code), with the time as `dateTime` writes it. It puts the server's texts into a sentence and decides nothing. | `web/banner-text.js` |
@@ -2268,6 +2273,7 @@ Page → server (after `hello` and `start`, 8.2.2):
 | `carry-over` | `sessionId` (the new session), `rev` (16 lower-case hexadecimal digits: the offer as drawn, `list.selected.carryOver.rev`), `fields` (0 to 5 distinct names of `label`, `group`, `ticket`, `note`, `prs`: the ticked ones), `done` (a boolean: `mark the old one done` ticked) | Follow-up F40, 12.6, design 7.1: in one transaction the server computes the offer again from the store and copies the ticked fields from the old session to the new one and, with `done`, marks the old one done; every page's `list` follows. Refused, nothing written, with the words as the result's error: a session the store does not know; `this offer was answered or dismissed already`; `there is nothing to carry over to this session any more` (no `clear` link from after the first start with F40, or nothing left to carry); `the sessions changed since this offer was drawn; look at it again` (`rev` is not the offer's now, or a name or `done` that the offer does not offer); `nothing is ticked: tick what to carry over, or close the offer with ×`; `cleanLabel`'s and `cleanGroup`'s refusals; a busy store. |
 | `dismiss-carry-over` | `sessionId` | Follow-up F40, 12.6: the bar's ×: the offer of that session ends for good, nothing copied; `ok` also when it was answered already (sent twice, or from two windows), and then nothing is written. Refused, nothing written, with `there is no offer to dismiss for this session` for a session without a `clear` link from after the first start with F40. |
 | `shell` | `term` (a terminal id), `cols`, `rows` (the shell's first size) | Issue #199, 7.10: opens a shell under the window's session terminal `term` (`src/window/shells.ts`, 7.10's opening rules): the account's login shell, in that terminal's folder, with the environment of 7.4; answered `ok` once its program runs (or when the terminal has a shell already: nothing is started), else the refusal's words. The act names only the terminal: the program, its argument, its folder and its environment are the server's, and no field of it can carry one (15.1). No act hides, shows or ends a shell: shown and hidden is each page's (12.6), the end is the shell's `exit` or its session's (7.10). |
+| `send` | `term` (a terminal id), `text` (the prompt: at most 64 KiB of UTF-8, as `input.data`) | The fork's chat composer (12.6, docs/plans/chat-view.md unit 3), `src/window/send.ts`: types a prompt into the window's terminal `term`. The server reads the text as the composer does: CRLF and CR become LF, every control character but LF and tab (so every ESC) is dropped, the ends are trimmed. Then, through the registry's input path, it writes `\x15\x15` (Ctrl+U twice: Claude's draft is cleared), the text as one bracketed paste (`ESC[200~` … `ESC[201~`) and, 500 ms later, `\r`. Sends to one terminal go one after the other. A busy session takes it (Claude queues the prompt). Refused, nothing written, with the words as the result's error: `there is nothing to send` (empty once cleaned), `this terminal is no longer there`, `this session does not run in this terminal now` (its state is not `running`: starting, ended, lost, reconnecting…), `skydeck is restarting this session`, `Claude waits for an answer; answer it in the terminal first` (the session's live status is `waiting`: a dialog is open and the text would answer it), `the terminal does not take input now` (its input is full or it ended, also between the paste and Enter). `ok` means the bytes were written, not that Claude took the prompt. The text is never stored or logged. |
 
 An unknown kind or field is refused, and so is a string over its limit (in UTF-8 bytes: paths and
 URLs 4,096 — a `ticket`'s `text` too —, `input.data` 64 KiB, a note's `text` and `base` 64 KiB
@@ -4679,9 +4685,29 @@ nothing; `ls` is unchanged.
   each row's opener (a thinking, tool or subagent line), Copy button and link in the order of the
   rows, and last the `↓` button when it shows. A row that opens or closes, or is drawn again,
   keeps the keyboard on its opener. Before the first
-  `chat` it says `Loading the chat…`, an empty chat `No messages yet.`. It takes no input: no
-  composer and no answer panel yet (docs/plans/chat-view.md, units 3 and 4). Colours are the page's
-  variables only.
+  `chat` it says `Loading the chat…`, an empty chat `No messages yet.`. The answer panel is not
+  there yet (docs/plans/chat-view.md, unit 4). Colours are the page's variables only.
+- **The composer** (the fork, unit 3), under the chat in `#chat`, shown only while the chat shows:
+  one text box that types a prompt into the session's terminal with `act send` (8.2.3). Enter sends,
+  Shift+Enter adds a line (the page does not cancel it here, as it does in the terminal), and an
+  Enter of an IME composition (`isComposing`, key code 229) sends nothing. The box is on only for
+  a pane with a terminal of the window that runs, and while the session's row does not say
+  `waiting`; its placeholder says that Enter sends and that the prompt queues while Claude works.
+  Otherwise it is off, and one line over it says why: `This session runs outside the window. Type in
+  its own terminal.` (7.9: such a session cannot be typed into), `This session is not running.
+  Resume it first.`, `This session has ended.`, `The terminal is not ready yet.`, `Claude waits for
+  an answer. Answer it in the terminal.`. The server decides again at each send; a refusal shows
+  as `The message did not go: <its words>.` in red over the box, the text stays in it, and the
+  next key clears the line. While a send waits for its answer the box is read-only with `Sending…`;
+  on `ok` the box is emptied. What is typed is kept for each session while the page is open, in
+  a `Map` of the page, and comes back when the session shows again; it is never written to
+  `localStorage` or anywhere else (principle 4, 2). A prompt that was sent shows after the
+  transcript's messages as a faded user bubble until the chat has a user message with the same
+  text (line ends as LF, trimmed), stamped at most 2 seconds before the send, or 60 seconds pass;
+  one message answers one send. The box is a text field of the page: Esc in it gives the keyboard
+  to the chat's scroll box, the key bar says `Focus: chat` while it has the keyboard, no list key
+  or terminal key acts on a key typed in it, and nothing typed in it reaches a terminal but through
+  `act send`. Image attachments, a slash-command menu and the answer panel are later units.
 - **The carry-over bar** (follow-up F40, design 7.1). When the selected session has an offer
   (`list.selected.carryOver`, 8.2.3), one bar stands under the header and above what the right
   side shows of it: its terminal of the window (running or ended), its resume card, or the card of

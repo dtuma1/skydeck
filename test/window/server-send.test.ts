@@ -63,7 +63,7 @@ describe('act send (S2 12.6)', () => {
   test('is refused while the session waits for an answer; nothing is written', async (t) => {
     const { d, page, term } = await runningInWindow(t);
     page.send({ t: 'input', term, data: '/waiting a question\r' });
-    await page.list((list) => openRow(list)?.state === 'waiting', 'S1 waits');
+    await page.list((list) => openRow(list)?.attention?.reason === 'asks', 'S1 asks');
     const before = received(d);
     const sent = await page.act({ kind: 'send', term, text: 'ignored prompt' });
     assert.equal(sent.ok, false);
