@@ -1038,7 +1038,6 @@ const LIMITED = /** @type {Record<string, [string, string, number][]>} */ ({
     ['flags', 'the flags', TEXT_BYTES],
   ],
   'open-link': [['url', 'the link', PATH_BYTES]],
-  // Fork plan unit 3 (S2 12.6): the composer's prompt, as large as typed input.
   send: [['text', 'the message', NOTE_BYTES]],
   // Stage D (plan D 2.2, 2.4).
   label: [['text', 'the label', TEXT_BYTES]],
@@ -3742,8 +3741,6 @@ function onKeyDown(event) {
     }
   }
   // While a dialog is shown the terminal sends nothing: its keys (Shift+Enter) are the field's.
-  // The composer's box is a text field of the page: the terminal's key mappings (Shift+Enter) are
-  // not cancelled in it, so the browser types them.
   const typing = chord === null && composer.holdsKeyboard();
   if (typing ? handled : cancels(event, modal() ? 'list' : zone, handled)) {
     event.preventDefault();
