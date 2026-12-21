@@ -2478,7 +2478,8 @@ and only that file's chat shows them.
 The server holds, for each chat some page watches, its messages in memory; nothing of them is
 stored, logged or kept in a fixture (principle 4). Reading goes on from the byte the last read
 stopped at, once a second on the tick (10.1), and a last line without a newline is left for the
-next read. When the file shrinks or is replaced the chat starts again under the next `epoch`.
+next read. When the file shrinks or is replaced the chat starts again under the next `epoch`. The
+first read of a newly watched chat runs synchronously in the message handler, like the tick's reads.
 
 A page that starts to watch a chat gets a `chat` with `reset` and all its messages at once, then,
 on each tick that changed it, a `chat` with the messages whose `v` is above the last it was sent,
