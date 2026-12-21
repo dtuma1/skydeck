@@ -18,6 +18,7 @@ import { join, dirname } from 'node:path';
 
 import type { Files } from '../platform/types.ts';
 import { canResume, readLines } from './transcripts.ts';
+import { isAgentId } from './chat-types.ts';
 import type {
   ChatImage,
   ChatMessage,
@@ -437,7 +438,7 @@ function readRow(state: ChatState, row: unknown, sidechainOnly: boolean): void {
       v: ++state.version,
     });
     const spawned = isRecord(row.toolUseResult) ? row.toolUseResult.agentId : undefined;
-    if (SPAWNS.has(tool.name) && typeof spawned === 'string' && spawned) {
+    if (SPAWNS.has(tool.name) && typeof spawned === 'string' && isAgentId(spawned)) {
       Object.assign(tool, { agentId: spawned });
       state.unlinked.delete(tool.id);
     }
@@ -502,7 +503,7 @@ function readMetas(
   const found: { agentId: string; toolUseId: string }[] = [];
   for (const name of files.list(dir)) {
     const agentId = META_NAME.exec(name)?.[1];
-    if (agentId === undefined || state.metas.has(agentId)) continue;
+    if (agentId === undefined || !isAgentId(agentId) || state.metas.has(agentId)) continue;
     const text = files.readText(join(dir, name));
     let meta: unknown;
     try {

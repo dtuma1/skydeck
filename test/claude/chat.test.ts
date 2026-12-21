@@ -503,6 +503,14 @@ test('readChat starts again with a new epoch when the file shrank or was replace
   );
 });
 
+test('an agent id the validator refuses, from a result, is not set on the call', () => {
+  const state = fold([
+    assistant([{ type: 'tool_use', id: 'tool-a', name: 'Agent', input: {} }]),
+    result('tool-a', 'done', { toolUseResult: { agentId: `mate@session-${S1}` } }),
+  ]);
+  assert.equal((state.messages.get('tool-a') as ToolMessage).agentId, undefined);
+});
+
 test('readChat of a file that does not exist gives the state it was given, or nothing', (t) => {
   const { platform, sandbox } = testPlatform(t);
   const path = join(sandbox.root, 'none.jsonl');
@@ -528,6 +536,23 @@ test('readChat links a subagent call by the meta files in the subagents folder',
   assert.equal((state.messages.get('tool-a') as ToolMessage).agentId, 'agent03');
   assert.equal(state.unlinked.size, 0);
   rmSync(join(dir, 'agent-agent03.meta.json'));
+});
+
+test('a meta file whose agent id the validator refuses links nothing', (t) => {
+  const { platform, sandbox } = testPlatform(t);
+  const path = join(sandbox.root, `${S1}.jsonl`);
+  const dir = subagentsDir(path, false);
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    path,
+    rowsOf(assistant([{ type: 'tool_use', id: 'tool-a', name: 'Agent', input: {} }])),
+  );
+  writeFileSync(
+    join(dir, `agent-mate@session-${S1}.meta.json`),
+    JSON.stringify({ toolUseId: 'tool-a' }),
+  );
+  const state = readChat(platform.files, path, null, false)!;
+  assert.equal((state.messages.get('tool-a') as ToolMessage).agentId, undefined);
 });
 
 test('the subagent folder of a subagent chat is the folder of its own file', () => {
