@@ -282,6 +282,13 @@ describe('a long chat', () => {
     assert.equal(cut.earlier, 1);
   });
 
+  test('a group with no start near the cut is cut where it falls', () => {
+    const items = groupChat(Array.from({ length: 200 }, (_, i) => user(`u${i}`)));
+    const cut = lastRows(items, 50);
+    assert.equal(cut.items.length, 50);
+    assert.equal(cut.earlier, 150);
+  });
+
   test('a chat within the limit is whole', () => {
     const cut = lastRows(many(3), 300);
     assert.equal(cut.items.length, 3);

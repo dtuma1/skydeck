@@ -84,6 +84,8 @@ import { createBanner } from './banner.js';
 import { createCarryOver } from './carry-over.js';
 import { NOTHING_TO_CARRY } from './carry-over-text.js';
 import { createCards } from './cards.js';
+import { createChat, loadChosen, saveChosen } from './chat.js';
+import { chatSessionOf, isBusy, toggleChosen } from './chat-text.js';
 import { createConnection, TEXTS } from './connection.js';
 import { createEditor } from './edit.js';
 import { createEndDialog } from './end-dialog.js';
@@ -161,6 +163,7 @@ const dom = {
   rightNone: byId('right-none'),
   cards: byId('cards'),
   terminal: byId('terminal'),
+  chat: byId('chat'),
   shellBar: byId('shell-bar'),
   shell: byId('shell'),
   focusZone: byId('focus-zone'),
@@ -253,6 +256,8 @@ const state = {
   paneKey: '',
   /** @type {Pane} */
   pane: /** @type {Pane} */ ({ kind: 'none' }),
+  /** The sessions the user chose to see as a chat, oldest choice first; kept in localStorage. */
+  chosen: loadChosen(),
   /** The terminals to attach again after a reconnect, one after the other (S2 8.2.5, 8.2.8). @type {string[] | null} */
   reattach: null,
   /** @type {string | null} */
@@ -427,6 +432,17 @@ const shellPanel = createShellPanel({
   laidOut: (mode, before) => shellLaidOut(mode, before),
 });
 /**
+ * The chat view (web/chat.js): the session's transcript as a chat in place of its terminal, while
+ * `state.chosen` holds the session. It asks the server for the chats it shows, and sends nothing
+ * else.
+ */
+const chat = createChat(dom.chat, {
+  watch: (chats) => {
+    send({ t: 'chat-watch', chats });
+  },
+  openLink: (url) => viewDeps.openLink(url),
+});
+/**
  * The view's optional `fits(width, height)` (contract 2.9, task 28): the columns and rows a
  * terminal of the view shows in a terminal area of that many CSS pixels, or null while it cannot
  * tell. A view without it leaves `area()` to the page's own arithmetic.
@@ -453,6 +469,7 @@ const cards = createCards(dom.cards, {
   unreadAnswered: (sessionId) => state.unreadAnswered.get(sessionId) ?? null,
   // Issue #199: the header's Shell is the header's own session's, which the pane shows.
   shell: () => pressShell(true, true),
+  chat: (sessionId) => toggleChat(sessionId),
   say: (text) => say(text),
   watchFavourites: (listener) => {
     favouritesListener = listener;
@@ -2407,6 +2424,7 @@ function welcomed(welcome, change, lostSince) {
   state.welcomed = true;
   sendView();
   sendFocus(true); // the selection the page had, reported again: its own (S2 12.4)
+  chat.resync(); // the chats it shows, asked for again: the server knows no page of the old connection
 }
 
 /** @param {ServerMessage} message */
@@ -2531,6 +2549,9 @@ function received(message) {
         keepKeyboard();
       }
       return;
+    case 'chat':
+      chat.frame(message);
+      return;
     case 'settings':
       // F36: a setting was changed in some window; an open screen follows.
       settingsDialog.update(message.settings);
@@ -2589,6 +2610,18 @@ function shellOf(termId) {
 }
 
 /**
+ * The header's Chat / Terminal: turns over how `sessionId` shows, as a chat or as its terminal. The
+ * choice is the page's own, kept in its localStorage; nothing goes to the server but the chats the
+ * chat then asks for.
+ * @param {string} sessionId
+ */
+function toggleChat(sessionId) {
+  state.chosen = toggleChosen(state.chosen, sessionId);
+  saveChosen(state.chosen);
+  render();
+}
+
+/**
  * Issue #199 (S2 12.9): Ctrl+Shift+S (both zones) and the header's `Shell` — what `shellPress`
  * says for the pane: a toast, the act for the pane's terminal, or the panel shown, hidden or given
  * the keyboard. `selected`: a session is selected for this press.
@@ -2600,6 +2633,10 @@ function shellOf(termId) {
  * @param {boolean} [header]
  */
 function pressShell(selected, header = false) {
+  const asked = chatSessionOf(state.pane);
+  if (asked !== null && state.chosen.includes(asked)) {
+    toggleChat(asked); // a shell lies under the session's terminal: the terminal shows first
+  }
   const pane = state.pane;
   const term = pane.kind === 'terminal' ? pane.term : null;
   const shell = term === null ? null : shellOf(term.id);
@@ -2904,8 +2941,13 @@ function render() {
   const answered = paneRow === null ? null : (state.unreadAnswered.get(paneRow.id) ?? null);
   // Issue #199: the state of the pane's terminal's shell, for the header's Shell.
   const shellState = headerShell(pane);
+  // The fork's chat view: the view the pane's session shows, when it can show a chat.
+  const chatId = chatSessionOf(pane);
+  const chatView = chatId === null ? null : state.chosen.includes(chatId) ? 'chat' : 'terminal';
   const key = JSON.stringify(
-    pane.kind === 'new' ? ['new'] : [pane, exit, selected, lines, said, answered, shellState],
+    pane.kind === 'new'
+      ? ['new']
+      : [pane, exit, selected, lines, said, answered, shellState, chatView],
   );
   state.pane = pane;
   renderShell(pane);
@@ -2926,11 +2968,17 @@ function render() {
   }
   dom.rightZone.dataset.pane = pane.kind;
   dom.rightZone.dataset.paneTerm = pane.kind === 'terminal' ? pane.term.id : '';
+  if (chatView === 'chat') {
+    dom.rightZone.dataset.chat = 'on';
+  } else {
+    delete dom.rightZone.dataset.chat;
+  }
+  chat.show(chatView === 'chat' ? chatId : null, chatView === 'chat' && isBusy(paneRow));
   terminalView.show(pane.kind === 'terminal' ? pane.term : null);
   cards.hide();
   switch (pane.kind) {
     case 'terminal':
-      cards.header(pane.row, selected, term, listNow, shellState);
+      cards.header(pane.row, selected, term, listNow, shellState, chatView);
       if (pane.ended) {
         // #188: the bar's Other flags… closes nothing for a row the list hides (E13: no card).
         cards.endedBar(pane.row, exit, pane.row !== null && rowOf(pane.row.id) !== undefined, said);
@@ -2938,12 +2986,12 @@ function render() {
       carry.render(pane.row, selected?.carryOver ?? null);
       break;
     case 'elsewhere':
-      cards.header(pane.row, selected, null, listNow);
+      cards.header(pane.row, selected, null, listNow, null, chatView);
       cards.elsewhere(pane.row);
       carry.render(pane.row, selected?.carryOver ?? null);
       break;
     case 'resume':
-      cards.header(pane.row, selected, null, listNow);
+      cards.header(pane.row, selected, null, listNow, null, chatView);
       cards.resumeCard(pane.row, selected, lines);
       carry.render(pane.row, selected?.carryOver ?? null);
       break;
@@ -3100,7 +3148,12 @@ function giveKeyboard() {
     dom.list.focus();
     return;
   }
-  if (state.pane.kind === 'terminal') {
+  if (dom.rightZone.dataset.chat === 'on') {
+    chat.focus();
+    if (dom.rightZone.contains(document.activeElement)) {
+      return;
+    }
+  } else if (state.pane.kind === 'terminal') {
     sideView().focus(); // issue #199: the session's terminal, or its shell when it had it last
     if (dom.rightZone.contains(document.activeElement)) {
       return;

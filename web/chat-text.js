@@ -38,6 +38,7 @@ export const MAX_THREADS = 7;
 export const FIRST_ROWS = 300;
 export const MORE_ROWS = 300;
 export const MAX_CHOSEN = 200;
+const GROUP_SEARCH = 30;
 export const CHOSEN_KEY = 'skydeck-chat-chosen';
 export const TOOLS_KEY = 'skydeck-chat-tools';
 
@@ -181,16 +182,20 @@ export function groupChat(messages, options = {}) {
 }
 
 /**
- * The last `limit` rows of `items`, from the start of the group they cut; and how many messages
- * come before them.
+ * The last `limit` rows of `items`, from the start of the group they cut when that start is near
+ * (a group with no end in sight is cut where it falls); and how many messages come before them.
  * @param {readonly ChatItem[]} items
  * @param {number} limit
  * @returns {{ items: ChatItem[], earlier: number }}
  */
 export function lastRows(items, limit) {
-  let cut = Math.max(0, items.length - limit);
-  while (cut > 0 && !items[cut]?.start) {
+  const wanted = Math.max(0, items.length - limit);
+  let cut = wanted;
+  while (cut > 0 && !items[cut]?.start && wanted - cut < GROUP_SEARCH) {
     cut--;
+  }
+  if (cut > 0 && !items[cut]?.start) {
+    cut = wanted;
   }
   const earlier = items
     .slice(0, cut)
