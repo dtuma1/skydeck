@@ -332,11 +332,16 @@ export function createPages(deps: PagesDeps): Pages {
   /**
    * Writes one frame (text or binary) and counts its bytes; `snap` marks where the latest snap
    * starts and ends. Above DROP_BYTES queued, what is still queued of the latest snap not counted
-   * (one screen can be that large), the connection is dropped at once (the page reconnects, S2
+   * (one screen can be that large; `continuesSnap` keeps the start of a snap of several frames), the connection is dropped at once (the page reconnects, S2
    * 8.2.5): nothing a page does by not reading can make the server keep more.
    */
-  const write = (conn: Connection, frame: string | Uint8Array, snap = false): void => {
-    if (snap) conn.snapStart = conn.sent;
+  const write = (
+    conn: Connection,
+    frame: string | Uint8Array,
+    snap = false,
+    continuesSnap = false,
+  ): void => {
+    if (snap && !continuesSnap) conn.snapStart = conn.sent;
     if (typeof frame === 'string') {
       conn.ws.sendText(frame);
       conn.sent += frameBytes(Buffer.byteLength(frame, 'utf8'));
@@ -618,7 +623,9 @@ export function createPages(deps: PagesDeps): Pages {
     const reset = frames[0]?.reset === true;
     if (reset ? conn.behind : isBehind(conn)) return false;
     guard(conn, () => {
-      for (const frame of frames) write(conn, JSON.stringify(frame), reset);
+      frames.forEach((frame, i) => {
+        write(conn, JSON.stringify(frame), reset, i > 0);
+      });
     });
     return true;
   };

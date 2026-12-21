@@ -150,4 +150,30 @@ describe('pages and the chat feed (S2 8.2.9)', () => {
       [[1002, true]],
     );
   });
+
+  test('a full page of several frames counts as one snap: above the drop limit it does not drop the page', async (t) => {
+    const { chats, calls } = recordingChats();
+    const f = await startPages(t, { chats });
+    const { client } = await openPage(t, f);
+    client.send({ t: 'chat-watch', chats: [{ session: S1, agent: null }] });
+    await roundTrip(client);
+    const call = calls[0];
+    assert.ok(call?.kind === 'watch');
+    const big = 'x'.repeat(1024 * 1024);
+    const count = 72;
+
+    client.ws.pause();
+    const page = Array.from({ length: count }, (_, i) => frame(i + 1, i === 0, big));
+    assert.equal(call.page.chat(page), true);
+    assert.equal(
+      call.page.chat([frame(count + 1, false)]),
+      true,
+      'the reset did not make it behind',
+    );
+    client.ws.resume();
+
+    const got = await chatsOf(client);
+    assert.equal(got.length, count + 1);
+    assert.equal(client.isClosed(), false);
+  });
 });
