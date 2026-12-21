@@ -590,6 +590,9 @@ export function createChat(root, deps) {
     if (session === null) {
       return;
     }
+    const active = document.activeElement;
+    const held = root.contains(active) && active instanceof HTMLElement ? active : null;
+    const heldId = held === null ? undefined : openerIdOf(held);
     const pinned = stuck && !keep;
     const top = scroll.scrollTop;
     const main = feeds.get(chatKey(session, null));
@@ -612,14 +615,12 @@ export function createChat(root, deps) {
     toolsButton.textContent = showTools ? CHAT_TEXTS.toolsOn : CHAT_TEXTS.toolsOff;
     toolsButton.title = showTools ? CHAT_TEXTS.toolsTipOn : CHAT_TEXTS.toolsTipOff;
     toolsButton.setAttribute('aria-pressed', String(showTools));
-    const active = document.activeElement;
-    const heldId = root.contains(active) && active instanceof HTMLElement ? active : null;
     mainRows.update(cut.items);
     for (const agent of threads) {
       drawThread(agent);
     }
-    if (heldId !== null && !heldId.isConnected) {
-      restoreFocus(heldId.dataset.id);
+    if (held !== null) {
+      restoreFocus(held, heldId);
     }
     if (pinned) {
       scroll.scrollTop = scroll.scrollHeight;
@@ -632,22 +633,43 @@ export function createChat(root, deps) {
   }
 
   /**
-   * Focus went to the page when its row was built again: give it to the new opener with the same
-   * id, else to the scroll box.
+   * @param {HTMLElement} el
+   * @returns {string | undefined} the id of `el`, or of the opener of the row that holds it
+   */
+  function openerIdOf(el) {
+    const own = el.dataset.id;
+    if (own !== undefined) {
+      return own;
+    }
+    const opener = el.closest('.chat-row')?.querySelector('[data-id]');
+    return opener instanceof HTMLElement ? opener.dataset.id : undefined;
+  }
+
+  /**
+   * After a draw, focus that left `held` (its row was built again, moved, or hidden) goes back to
+   * it, else to the new opener with its id, else to the scroll box.
+   * @param {HTMLElement} held the element that had focus before the draw
    * @param {string | undefined} id
    */
-  function restoreFocus(id) {
+  function restoreFocus(held, id) {
+    if (document.activeElement === held && held.checkVisibility()) {
+      return;
+    }
     const same =
       id === undefined
         ? undefined
         : [...root.querySelectorAll('[data-id]')].find(
             (one) => one instanceof HTMLElement && one.dataset.id === id,
           );
-    if (same instanceof HTMLElement) {
-      same.focus({ preventScroll: true });
-    } else {
-      scroll.focus({ preventScroll: true });
-    }
+    const target =
+      held.isConnected &&
+      held.checkVisibility() &&
+      !(held instanceof HTMLButtonElement && held.disabled)
+        ? held
+        : same instanceof HTMLElement
+          ? same
+          : scroll;
+    target.focus({ preventScroll: true });
   }
 
   /** @param {string} agent */

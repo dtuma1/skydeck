@@ -1017,6 +1017,89 @@ test('the chat view on the page', async (t) => {
     ]);
   });
 
+  await t.test(
+    'keyboard focus stays on a row of an open thread when its card is built again',
+    async (t) => {
+      const l = await world(t, chromium);
+      l.list();
+      await clickRow(l.page, S1);
+      await l.page.locator('#cards .header-chat').click();
+      const call = (result: string | null, v: number) =>
+        tool('t1', v, result, { name: 'Agent', summary: 'look around', agentId: 'agent01' });
+      l.w.send(frame(S1, null, 1, 2, true, [user('u1', 'go'), call(null, 2)]));
+      await l.page.locator('#chat .chat-thread-head').click();
+      l.w.send(
+        frame(S1, 'agent01', 1, 2, true, [user('s1', 'inner prompt'), tool('s2', 2, 'inner')]),
+      );
+      const inner = l.page.locator('#chat .chat-thread-body .chat-line');
+      await inner.waitFor({ timeout: PAGE_WAIT_MS });
+      await inner.focus();
+      const focused = () =>
+        l.page.evaluate(
+          () => (document.activeElement as HTMLElement | null)?.dataset['id'] ?? null,
+        );
+      assert.equal(await focused(), 's2');
+      l.w.send(frame(S1, null, 1, 3, true, [user('u1', 'go'), call('done', 3)]));
+      await until(
+        async () => (await l.page.locator('#chat .chat-thread-state').textContent()) === 'done',
+        'the card is built again',
+      );
+      assert.equal(await focused(), 's2');
+    },
+  );
+
+  await t.test(
+    'focus on the earlier button goes into the chat when the button hides',
+    async (t) => {
+      const l = await world(t, chromium, { width: 1100, height: 600 });
+      l.list();
+      await clickRow(l.page, S1);
+      await l.page.locator('#cards .header-chat').click();
+      const messages = Array.from({ length: 400 }, (_, i) =>
+        user(`u${i}`, `message ${i}`, i + 1, null),
+      );
+      l.w.send(frame(S1, null, 1, 400, true, messages));
+      await untilRows(l.page, 300);
+      const earlier = l.page.locator('#chat .chat-earlier');
+      await earlier.focus();
+      await l.page.keyboard.press('Enter');
+      await earlier.waitFor({ state: 'hidden' });
+      await sleep(100);
+      const inChat = await l.page.evaluate(() => {
+        const chat = document.getElementById('chat') as HTMLElement;
+        const active = document.activeElement as HTMLElement;
+        return chat.contains(active) && active.checkVisibility();
+      });
+      assert.equal(inChat, true);
+    },
+  );
+
+  await t.test(
+    'a Copy button in a row that is built again gives its focus to the row opener',
+    async (t) => {
+      const l = await world(t, chromium);
+      l.list((row) => {
+        if (row['id'] === S1) row['state'] = 'working';
+      });
+      await clickRow(l.page, S1);
+      await l.page.locator('#cards .header-chat').click();
+      l.w.send(frame(S1, null, 1, 2, true, [user('u1', 'go'), tool('t1', 2, null)]));
+      await l.page.locator('#chat .chat-line').click();
+      const copy = l.page.locator('#chat .md-copy').first();
+      await copy.waitFor({ timeout: PAGE_WAIT_MS });
+      await copy.focus();
+      l.w.send(frame(S1, null, 1, 3, true, [user('u1', 'go'), tool('t1', 3, 'out')]));
+      await until(
+        async () => (await l.page.locator('#chat .chat-tool-state').count()) === 0,
+        'the row is built again',
+      );
+      const id = await l.page.evaluate(
+        () => (document.activeElement as HTMLElement | null)?.dataset['id'] ?? null,
+      );
+      assert.equal(id, 't1');
+    },
+  );
+
   await t.test('a long language word of a code block stays inside the block', async (t) => {
     const l = await world(t, chromium, { width: 1000, height: 600 });
     l.list();
