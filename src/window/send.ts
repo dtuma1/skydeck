@@ -66,7 +66,7 @@ const STOPS: Readonly<Record<Stop, string>> = {
 
 const LINE_ENDS = /\r\n?/g;
 const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
-const PASTED = /^\[Pasted text #\d+[^\]]*\]$/;
+const PASTED = /^\[Pasted text #\d+(?: \+(\d+) lines?)?\]$/;
 
 /**
  * The text as it goes into the paste: line ends are LF, every control character but LF and tab
@@ -111,9 +111,13 @@ function typed(stop: Stop): SendOutcome {
 
 const squeezed = (text: string): string => text.replace(/\s+/g, '');
 
-/** Whether the box shows `clean`: its text, `!` and a shell command, or a long paste's line. */
+/**
+ * Whether the box shows `clean`: its text, `!` and a shell command, or a long paste's line, whose
+ * `+N lines` is the count of line feeds in the text (as Claude Code counts them).
+ */
 function shows(box: InputBox, clean: string): boolean {
-  if (PASTED.test(box.text.trim())) return true;
+  const pasted = PASTED.exec(box.text.trim());
+  if (pasted !== null) return Number(pasted[1] ?? 0) === clean.split('\n').length - 1;
   const shown = box.mode === 'shell' ? `!${box.text}` : box.text;
   return squeezed(shown) === squeezed(clean);
 }

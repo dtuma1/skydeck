@@ -173,8 +173,16 @@ describe('send: the bytes', () => {
     const { sends, written } = setup({
       onWrite: (data) => (data === '\r' ? [box()] : [box('[Pasted text #1 +39 lines]')]),
     });
-    assert.deepEqual(await sends.send(TERM, 'many\nlines'), { ok: true });
+    assert.deepEqual(await sends.send(TERM, Array(40).fill('x').join('\n')), { ok: true });
     assert.equal(written.at(-1), '\r');
+  });
+
+  test("a placeholder line with another line count than the text's is not the text", async () => {
+    const { sends, written } = setup({
+      onWrite: (data) => (data === '\r' ? [box()] : [box('[Pasted text #1 +39 lines]')]),
+    });
+    typedBecause(await sends.send(TERM, 'many\nlines'), /did not show/);
+    assert.equal(written.includes('\r'), false);
   });
 
   test('a shell command: the box in shell mode shows it without its `!`', async () => {
