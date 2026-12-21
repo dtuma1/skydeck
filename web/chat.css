@@ -1,7 +1,3 @@
-/* The chat view (web/chat.js; docs/plans/chat-view.md): a session's transcript as a chat, in the
-   right zone in place of the terminal. The theme variables of style.css only, so that every
-   palette colours it. */
-
 .chat {
   display: none;
   flex: 1;
@@ -251,6 +247,9 @@
 .chat-quiet {
   color: var(--faint);
   font-size: 12px;
+}
+.chat-thinking .chat-quiet-text {
+  font-style: italic;
 }
 .chat-quiet .chat-line {
   color: var(--faint);

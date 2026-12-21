@@ -1,8 +1,3 @@
-// The chat view on the page (docs/plans/chat-view.md, unit 2): the header's Chat / Terminal switch
-// and its memory, the chats the page watches, what the server's `chat` messages draw, and how the
-// chat scrolls. The layout and the draw run against a scripted stand-in server (`editWorld`), so
-// that every frame is the case's own; the case with a transcript runs against a real test server.
-// Every text is synthetic. The page has web/'s real modules in every case.
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -253,6 +248,30 @@ test('the chat view on the page', async (t) => {
       await l.page.locator('#new-button, #cards .header-chat').first().waitFor();
       await l.page.keyboard.press('Control+Shift+KeyN');
       await until(async () => (await headerButton(l.page)) === null, 'none on the new form');
+    },
+  );
+
+  await t.test(
+    'the control is as wide in one view as in the other and lies inside the header',
+    async (t) => {
+      const l = await world(t, chromium, { width: 1280, height: 800 });
+      l.list();
+      await clickRow(l.page, S2);
+      const width = () =>
+        l.page.evaluate(() => {
+          const button = document.querySelector('#cards .header-chat') as HTMLElement;
+          const head = document.querySelector('#cards .card-header') as HTMLElement;
+          return {
+            width: button.getBoundingClientRect().width,
+            inside: button.getBoundingClientRect().right <= head.getBoundingClientRect().right,
+          };
+        });
+      const before = await width();
+      await l.page.locator('#cards .header-chat').click();
+      await until(async () => (await headerButton(l.page)) === 'Terminal', 'Terminal');
+      const after = await width();
+      assert.equal(after.width, before.width);
+      assert.ok(before.inside && after.inside);
     },
   );
 
@@ -609,10 +628,27 @@ test('the chat view on the page', async (t) => {
           ),
         'the running tool on the working row',
       );
+      await l.page.evaluate(() => {
+        (document.querySelector('#chat .chat-user') as HTMLElement & { mark?: string }).mark =
+          'kept';
+      });
       l.list((row) => {
         if (row['id'] === S1) row['state'] = 'waiting';
       });
       await l.page.locator('#chat .chat-working').waitFor({ state: 'detached' });
+      assert.equal(
+        await l.page.evaluate(
+          () =>
+            (document.querySelector('#chat .chat-user') as HTMLElement & { mark?: string }).mark,
+        ),
+        'kept',
+      );
+      await l.page.locator('#chat .chat-tools').click();
+      await l.page.locator('#chat .chat-tool .chat-tool-state').waitFor({ timeout: PAGE_WAIT_MS });
+      assert.equal(
+        await l.page.locator('#chat .chat-tool .chat-tool-state').textContent(),
+        'no result',
+      );
     },
   );
 

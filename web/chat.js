@@ -1,8 +1,3 @@
-// The chat view (docs/plans/chat-view.md): a session shown as a chat read from its transcript, a
-// sibling of the terminal in the right zone. It draws what the server's `chat` messages carry and
-// asks for them with `chat-watch`; it sends nothing else and decides nothing the server knows.
-// Every text reaches the DOM through textContent, never as markup.
-
 /** @import { ChatMessage, ToolMessage } from '../src/claude/chat-types.ts' */
 /** @import { ChatFeedMessage } from '../src/window/protocol.ts' */
 /** @import { ChatItem } from './chat-text.js' */
@@ -53,9 +48,7 @@ export function loadChosen() {
 export function saveChosen(chosen) {
   try {
     localStorage.setItem(CHOSEN_KEY, JSON.stringify(chosen));
-  } catch {
-    // The choice holds for the life of the page.
-  }
+  } catch {}
 }
 
 /** @returns {boolean} */
@@ -71,9 +64,7 @@ function loadTools() {
 function saveTools(shown) {
   try {
     localStorage.setItem(TOOLS_KEY, shown ? '1' : '0');
-  } catch {
-    // The choice holds for the life of the page.
-  }
+  } catch {}
 }
 
 /**
@@ -246,10 +237,15 @@ export function createChat(root, deps) {
     switch (item.kind) {
       case 'header':
         return `${item.model ?? ''}|${item.ts ?? ''}`;
-      case 'message':
-        return `${item.message.v}|${busy}|${opened.has(item.id)}|${item.gap}`;
-      case 'thread':
-        return `${item.call.v}|${busy}|${threads.has(item.agent)}|${threads.size >= MAX_THREADS}|${item.gap}`;
+      case 'message': {
+        const m = item.message;
+        const waits = m.role === 'tool' && m.result === null;
+        return `${m.v}|${waits ? busy : ''}|${opened.has(item.id)}|${item.gap}`;
+      }
+      case 'thread': {
+        const waits = item.call.result === null;
+        return `${item.call.v}|${waits ? busy : ''}|${threads.has(item.agent)}|${threads.size >= MAX_THREADS}|${item.gap}`;
+      }
       case 'working':
         return `${item.tool?.id ?? ''}|${item.tool?.summary ?? ''}`;
     }

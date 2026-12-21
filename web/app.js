@@ -2424,7 +2424,7 @@ function welcomed(welcome, change, lostSince) {
   state.welcomed = true;
   sendView();
   sendFocus(true); // the selection the page had, reported again: its own (S2 12.4)
-  chat.resync(); // the chats it shows, asked for again: the server knows no page of the old connection
+  chat.resync();
 }
 
 /** @param {ServerMessage} message */
@@ -2635,7 +2635,7 @@ function toggleChat(sessionId) {
 function pressShell(selected, header = false) {
   const asked = chatSessionOf(state.pane);
   if (asked !== null && state.chosen.includes(asked)) {
-    toggleChat(asked); // a shell lies under the session's terminal: the terminal shows first
+    toggleChat(asked);
   }
   const pane = state.pane;
   const term = pane.kind === 'terminal' ? pane.term : null;
@@ -2941,7 +2941,6 @@ function render() {
   const answered = paneRow === null ? null : (state.unreadAnswered.get(paneRow.id) ?? null);
   // Issue #199: the state of the pane's terminal's shell, for the header's Shell.
   const shellState = headerShell(pane);
-  // The fork's chat view: the view the pane's session shows, when it can show a chat.
   const chatId = chatSessionOf(pane);
   const chatView = chatId === null ? null : state.chosen.includes(chatId) ? 'chat' : 'terminal';
   const key = JSON.stringify(

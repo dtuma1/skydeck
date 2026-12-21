@@ -452,8 +452,6 @@ export function createCards(root, deps) {
   shellMark.setAttribute('aria-label', SHELL_TEXTS.mark);
   shellMark.hidden = true;
   shellButton.replaceChildren(shellLabel, shellMark);
-  // The fork's chat view: Chat / Terminal, before Shell, for a session that has a transcript
-  // (`showChat`); it is in the header only then. Its words name the view it switches to.
   const chatButton = headerButton('header-chat', chatControl('terminal').text, '', () => {
     if (headId !== '') {
       deps.chat(headId);

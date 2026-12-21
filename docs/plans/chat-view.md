@@ -47,7 +47,14 @@ Each unit is one pull request on the fork, stacked in this order, and each ends 
    chats and their tails, read on the tick. Protocol: the page watches at most one main chat and
    its open threads; the server answers with a page of messages, then sends changes.
 2. **Chat view (page).** The header switch, `web/chat.js` (rows, groups, tool cards, threads),
-   Markdown to DOM with no `innerHTML`, and `web/chat.css` on the theme variables.
+   Markdown to DOM with no `innerHTML`, and `web/chat.css` on the theme variables. Pure parts:
+   `web/chat-text.js` (grouping, tool states, the switch's rule, what `localStorage` keeps) and
+   `web/chat-feed.js` (the merge of `chat` messages). Read-only: no composer, no answer panel.
+   Differences from agent-sesh-manager's chat: the subagent card is made from the Agent call's own
+   `agentId`, summary and result, since the page has no list of subagents; the tool calls toggle is
+   a button above the chat, kept in `localStorage`, since the window has no such setting; no
+   message-level Copy, no Teams block for pull requests, no chips for links, paths or tickets, no
+   image previews (an image is a line with its type and size), no key for the switch.
 3. **Composer.** A server act `send { term, text }` that writes `\x15` (clear the draft), the text
    as a bracketed paste and `\r` to the session's terminal. Only for a session shown in the window.
 4. **Answer panel.** A `PermissionRequest` `http` hook on window launches, a token, held requests
