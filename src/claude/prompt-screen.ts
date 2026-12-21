@@ -37,7 +37,8 @@ const MAX_POPUP = 12;
 const HIGHLIGHT = /^ {2}❯ (\S+)/;
 /** A dialog's highlighted choice; a transcript's own prompts start at the first column. */
 const CHOICE = /^ +❯ /;
-const DIALOG_FOOTER = /esc to cancel|enter to confirm|enter to select/i;
+const DIALOG_FOOTER =
+  /esc to cancel|enter to (?:confirm|select|continue|use|save|submit|approve)\b/i;
 const MENU_FOOTER = /to navigate/;
 const isSearch = (text: string): boolean => text.trimStart().startsWith('⌕');
 /** A row under a box that only a dialog or a menu has: then the box is text the dialog shows. */

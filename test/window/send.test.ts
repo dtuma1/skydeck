@@ -314,6 +314,12 @@ describe('send: typed, not sent (no Enter) when the gap changed something', () =
     assert.equal(written.includes('\r'), false);
   });
 
+  test('a highlighted entry that is not a slash command never takes the Enter', async () => {
+    const { sends, written } = setup({ onWrite: (_d, clean) => [popup(clean, 'Yes')] });
+    typedBecause(await sends.send(TERM, 'Yes please'), /menu/);
+    assert.equal(written.includes('\r'), false);
+  });
+
   test('the log line names the reason and never the text', async () => {
     const { sends, logs } = setup({ onWrite: () => [DIALOG] });
     await sends.send(TERM, 'secret prompt');

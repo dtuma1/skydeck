@@ -134,7 +134,10 @@ function ready(screen: PromptScreen, clean: string): boolean {
   const box = boxOf(screen);
   if (box === null || !shows(box, clean)) return false;
   return (
-    screen.kind === 'input' || (screen.kind === 'menu' && screen.pick === clean.split(/\s/)[0])
+    screen.kind === 'input' ||
+    (screen.kind === 'menu' &&
+      screen.pick?.startsWith('/') === true &&
+      screen.pick === clean.split(/\s/)[0])
   );
 }
 
