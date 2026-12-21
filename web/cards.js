@@ -33,6 +33,7 @@
 /** @import { EditWhat } from './keys.js' */
 /** @import { NewFormDefaults } from './new-form-text.js' */
 import { chipWords, flagsText as flagsFieldText } from './favourite-text.js';
+import { chatControl } from './chat-text.js';
 import { flagsControls } from './flags-line.js';
 import {
   noteLine,
@@ -70,6 +71,8 @@ import { SHELL_TEXTS, shellControl } from './shell-panel-text.js';
  *   act on the session the server took that no list shows yet (`unreadAct`'s `answered`)
  * @property {(sessionId: string) => void} shell issue #199: the header's Shell, which opens, shows
  *   or hides the session's shell (app.js's, as Ctrl+Shift+S)
+ * @property {(sessionId: string) => void} chat the header's Chat / Terminal: turns over how the
+ *   session shows, as a chat or as its terminal (app.js's; kept in the page's localStorage)
  * @property {(text: string) => void} say a line in the key bar
  * @property {(listener: ((favourites: string[]) => void) | null) => void} watchFavourites F15:
  *   the one listener of the favourites every list brings (S2 12.6) — the open new form's, null
@@ -449,6 +452,11 @@ export function createCards(root, deps) {
   shellMark.setAttribute('aria-label', SHELL_TEXTS.mark);
   shellMark.hidden = true;
   shellButton.replaceChildren(shellLabel, shellMark);
+  const chatButton = headerButton('header-chat', chatControl('terminal').text, '', () => {
+    if (headId !== '') {
+      deps.chat(headId);
+    }
+  });
   // D15: done, or undone for a done row; one act per session at a time is app.js's.
   const doneButton = headerButton(
     'header-done',
@@ -513,6 +521,29 @@ export function createCards(root, deps) {
     const before = restartButton.parentElement === actions ? restartButton : doneButton;
     if (shellButton.nextSibling !== before || shellButton.parentElement !== actions) {
       actions.insertBefore(shellButton, before);
+    }
+  };
+  /**
+   * The fork's chat view: the control before Shell (or Restart, or Done) for the view the session
+   * shows now; gone for null (a pane with no session that has a transcript).
+   * @param {'terminal' | 'chat' | null} view
+   */
+  const showChat = (view) => {
+    if (view === null) {
+      if (chatButton.parentElement !== null) {
+        chatButton.remove();
+      }
+      return;
+    }
+    const control = chatControl(view);
+    setText(chatButton, control.text);
+    setTip(chatButton, control.tip);
+    chatButton.dataset.view = view;
+    const before = [shellButton, restartButton, doneButton].find(
+      (one) => one.parentElement === actions,
+    );
+    if (chatButton.parentElement !== actions || chatButton.nextSibling !== (before ?? null)) {
+      actions.insertBefore(chatButton, before ?? null);
     }
   };
   const top = element('div', 'header-top');
@@ -1188,8 +1219,10 @@ export function createCards(root, deps) {
      * @param {'none' | 'hidden' | 'shown' | null} [shell] issue #199: the state of the shell of
      *   the pane's terminal while it runs in the window (none open, hidden, shown); null or absent
      *   for any other pane: no `Shell`
+     * @param {'terminal' | 'chat' | null} [chat] the view the session shows now, for the header's
+     *   Chat / Terminal; null or absent for a pane with no such session: no control
      */
-    header(row, selected, term, now, shell = null) {
+    header(row, selected, term, now, shell = null, chat = null) {
       if (
         flagsNext !== null &&
         (row?.id !== flagsNext.sessionId || (term !== null && term.id !== flagsNext.term))
@@ -1201,6 +1234,7 @@ export function createCards(root, deps) {
         shownHead = null;
         showRestart(false);
         showShell(null);
+        showChat(null);
         return;
       }
       if (row.id !== headId) {
@@ -1229,6 +1263,7 @@ export function createCards(root, deps) {
       setText(stateText, term?.restarting === true ? RESTART_TEXTS.state : stateOf(row));
       showRestart(offersRestart(row));
       showShell(shell);
+      showChat(chat);
       setHotkeyLabel(doneButton, row.done ? 'Undone' : 'Done', 'd');
       setTip(doneButton, row.done ? 'show it again (d)' : 'mark it done (d)');
       setHotkeyLabel(parkButton, row.parked === true ? 'Unpark' : 'Park', 'k');

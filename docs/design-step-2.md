@@ -233,6 +233,7 @@ Added to design 11:
 | `src/window/view/search/` | The rules of search as pure functions (stage E, plan E1): the filter's words and chips (12.8), the blocks (12.2; the code calls them stacks), the switcher's ranking (12.8); `build.ts` calls them. No pattern is ever built from a search text. | values: its own files and `text`'s `sanitize` only; types: sessions, `protocol.ts`, `hub.ts`, `view/sections.ts` |
 | `web/` | The page: `index.html`, plain JavaScript modules with JSDoc types (checked by `tsc`), CSS, and two classic scripts, `web/theme-early.js`, that puts the stored choices of the theme's Mode and colour themes on the page before its first paint (12.1; follow-up F13), and `web/list-width-early.js`, that puts the list's stored width there (12.1; issue #192). No bundler, no build step: the files are served as they are. | `vendor/xterm/` |
 | `web/keys.js` | The key table (12.9) and the terminal key mapping (9.1), as pure functions. | — |
+| `web/chat.js`, `web/chat-text.js`, `web/chat-feed.js`, `web/markdown.js`, `web/markdown-view.js` | The fork's chat view (12.6, docs/plans/chat-view.md): the panel and its rows (`chat.js`), its words, grouping, tool states, the switch's rule and what is kept in `localStorage` (`chat-text.js`, pure), the merge of the server's `chat` messages by epoch, version and id (`chat-feed.js`, pure), and a message's Markdown as blocks (`markdown.js`, pure) and as DOM made with `createElement` and `textContent` only (`markdown-view.js`). The page draws what the server sends and decides nothing of the conversation. | `chat.js`: the other four; `chat-text.js`: `pane.js`'s types; `chat-feed.js`: types only |
 | `web/carry-over.js`, `web/carry-over-text.js` | Follow-up F40 (12.6, 12.9): the bar that offers to carry fields over after `/clear`, and its words as pure functions. The page draws the server's offer and sends one act; it decides nothing. | `web/carry-over.js`: `web/carry-over-text.js` only |
 | `web/update.js`, `web/update-text.js` | Follow-up F38 (12.1, 12.13, 16.5): the dialog of `Update available`, and its words and the lines of the settings screen's group Updates as pure functions. They put the server's texts into sentences and decide nothing. | `web/format.js` |
 | `web/env-hint-text.js` | Issue #234 (5.2, 12.1): the words of the bar of a changed startup file, as parts (the file and the command as code), with the time as `dateTime` writes it. It puts the server's texts into a sentence and decides nothing. | `web/banner-text.js` |
@@ -4108,7 +4109,15 @@ its word, `Shell ●` (its tooltip and label `a shell is open`): the header's on
 nothing is on the list's row. Shell needs about 60 px more of the line, so while it is there
 Restart gives way at 520 px inside, Unread / Read at 452 px and Park / Unpark at 360 px, and Shell
 itself, which carries the mark, last, at 290 px (measured as above: no button cut and the state
-never under Note down to 232 px); `Ctrl+Shift+S` remains. Then
+never under Note down to 232 px); `Ctrl+Shift+S` remains. The fork adds **Chat** / **Terminal**
+(12.6, "The chat view") before Shell, or before Restart or Done without it, for a pane whose row is a
+session with a transcript: a terminal of the window (also an ended one), a session running elsewhere
+or one that does not run; not for a row that is still starting or marked `expired`, nor on the new
+form. Its word names the view it switches to; its tooltips are `show this session as a chat, read
+from its transcript` and `show this session's terminal`. It has no key. It is 67 px wide whichever
+word it shows, and takes about 73 px of the line with its gap, so while it is there Restart gives way
+at 523 px inside, Unread / Read at 455 px and Park / Unpark at 363 px, and it itself at 330 px; with
+Shell too, at 593, 525 and 433 px, and at 380 px (measured as above, with the same slack). Then
 two lines, ruled by the lead on 2026-11-15 (the user may change it), so that the header keeps one
 height from stage D on (the next paragraph): **one line for the pull requests** — from follow-up
 F18 the session's ticket first (below, with its status from F19), then the window's chip (12.3),
@@ -4633,6 +4642,46 @@ nothing; `ls` is unchanged.
   the list's sessions (a closed block's too), each once, as the list shows them, the selected
   session's first, then in the list's order — as the Directory field offers the known
   directories. The form takes both when it opens, as it takes its directory.
+- **The chat view** (the fork, docs/plans/chat-view.md). A session can show as a chat read from its
+  transcript in place of its terminal: `#chat`, a sibling of `#terminal` in the right zone, shown
+  while the zone has `data-chat="on"` (the terminal, a shell's panel and its bar are then not laid
+  out, and a resume or elsewhere card is left out; the header and an ended bar stay). The choice is
+  the page's own, per session, kept in `localStorage` (`skydeck-chat-chosen`, at most 200 session
+  ids, the newest kept; default the terminal) and sent nowhere; the header's `Chat` / `Terminal`
+  (12.5) turns it over. The terminal stays attached under the chat, and Ctrl+Shift+S shows the
+  terminal first. While the chat shows, the page sends `chat-watch` (8.2.9) with the session's main
+  chat and each open subagent thread, and an empty list when the chat hides, the session changes or
+  the pane has none; after a reconnect it asks again. It merges each `chat` message by the server's
+  rules (a reset or another epoch drops what it holds; then a message replaces the one with its id
+  or follows the last) and shows nothing of a chat it did not ask for. Rows, as agent-sesh-manager's
+  chat has them: groups of one author less than 5 minutes apart (4 px inside a group, 20 between);
+  your messages on the right in a block, text as written with its line breaks, an image as a line
+  with its type and size; Claude's messages on the left under a header (`Claude`, the model, the
+  time) as Markdown (`web/markdown.js`: no markup of a message is ever markup; a link opens only if
+  it is http, https or mailto, and an http or https one through `act open-link`); a thinking line
+  and a tool line (name, summary, `running…` while the session works and the call has no result, `no
+  result` when it does not, `failed` on an error with the row tinted) that open to their input and
+  result in code blocks with a Copy button (`navigator.clipboard.writeText`, 1.5 s of `Copied` or
+  `Copy failed`) and the note of the characters the server cut; system lines as quiet rows (a
+  compaction as a dashed divider, a slash command, an output that opens, `Interrupted`, an error
+  in the refusal colour, a notice); the button `Tool calls shown` / `hidden` above the chat hides
+  tool and thinking rows, but a question (`AskUserQuestion`, `ExitPlanMode`) that waits for an answer
+  stays, and is kept in `localStorage` (`skydeck-chat-tools`). A call with an `agentId` gets a card
+  under it (`Subagent`, its summary, `running`, `done` or `stopped`); opening it adds the thread to
+  `chat-watch` (at most 7 open, the eighth card disabled) and draws the thread's messages in the
+  card. While the list row of the session is `working` the last row is `working…`, with the name
+  and summary of the running tool while tool calls are hidden. Only the last 300 rows are drawn,
+  from the start of their group when that is near; `N earlier messages` draws 300 more and keeps the
+  place. The chat sticks to the end while it is at the end (within 40 px), keeps its place when
+  scrolled up, then shows a button, `↓` or `New messages ↓`, that goes to the end; the scroll
+  box (`role="log"`) scrolls with the arrow, Page and Home / End keys. The Tab order is the
+  document's: the `Tool calls` button, the scroll box, `N earlier messages` when it shows, then
+  each row's opener (a thinking, tool or subagent line), Copy button and link in the order of the
+  rows, and last the `↓` button when it shows. A row that opens or closes, or is drawn again,
+  keeps the keyboard on its opener. Before the first
+  `chat` it says `Loading the chat…`, an empty chat `No messages yet.`. It takes no input: no
+  composer and no answer panel yet (docs/plans/chat-view.md, units 3 and 4). Colours are the page's
+  variables only.
 - **The carry-over bar** (follow-up F40, design 7.1). When the selected session has an offer
   (`list.selected.carryOver`, 8.2.3), one bar stands under the header and above what the right
   side shows of it: its terminal of the window (running or ended), its resume card, or the card of
@@ -7396,6 +7445,19 @@ In the browser suite, besides those:
   sideways at 240 px as it does at 400 px with nothing stored; against a
   real server the terminal's size after a drag is the one a window resize to the same width gives,
   with no other message than such a resize sends.
+
+The fork's chat view (`test-page/chat.test.ts`, with `test/web/chat-text.test.ts` and
+`test/web/chat-feed.test.ts` for the pure rules): the header's `Chat` / `Terminal` for a running, a
+not running and an elsewhere session and not for an expired one or the new form; the choice kept for
+each session across a reload; `chat-watch` sent on show, with the open threads, emptied on hide, and
+sent again after a reconnect; a first page drawn row by row; rows that open; a delta that updates a
+tool call in place, a new epoch and a reset that replace everything; frames of another session or
+of an unopened thread drawn nowhere; the empty, loading and all-hidden texts; the tool calls button
+and what it keeps; the working row; a subagent card with its thread inside it and the limit of 7;
+hostile text in every kind of row staying inert; the Copy button and a link opened through the
+window; scroll stickiness, the jump button, the last 300 rows with the earlier row and the Home /
+End keys; and, against a real test server, a synthetic transcript drawn and a tool result that
+arrives later updating its call in place.
 
 Issue #199, the session's shell on the page (`test-page/shell-panel.test.ts`, real keys, a real
 test server whose login shell is the stand-in shell): the second view's own members (each view

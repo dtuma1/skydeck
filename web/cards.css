@@ -62,6 +62,50 @@
     display: none;
   }
 }
+.header-chat {
+  min-width: 67px;
+  text-align: center;
+}
+@container card-header (max-width: 523px) {
+  .header-top:has(.header-chat):not(:has(.header-shell)) .header-restart {
+    display: none;
+  }
+}
+@container card-header (max-width: 455px) {
+  .header-top:has(.header-chat):not(:has(.header-shell)) .header-unread {
+    display: none;
+  }
+}
+@container card-header (max-width: 363px) {
+  .header-top:has(.header-chat):not(:has(.header-shell)) .header-park {
+    display: none;
+  }
+}
+@container card-header (max-width: 330px) {
+  .header-top:has(.header-chat):not(:has(.header-shell)) .header-chat {
+    display: none;
+  }
+}
+@container card-header (max-width: 593px) {
+  .header-top:has(.header-chat):has(.header-shell) .header-restart {
+    display: none;
+  }
+}
+@container card-header (max-width: 525px) {
+  .header-top:has(.header-chat):has(.header-shell) .header-unread {
+    display: none;
+  }
+}
+@container card-header (max-width: 433px) {
+  .header-top:has(.header-chat):has(.header-shell) .header-park {
+    display: none;
+  }
+}
+@container card-header (max-width: 380px) {
+  .header-top:has(.header-chat):has(.header-shell) .header-chat {
+    display: none;
+  }
+}
 .card-header [hidden] {
   display: none;
 }
