@@ -61,6 +61,7 @@ import type { ActionHandler, PageInfo, SlotHold, TerminalHub } from './hub.ts';
 import { createLaunches } from './launches.ts';
 import type { Launched } from './launches.ts';
 import type { PrFetches } from './pr-fetches.ts';
+import type { Sends } from './send.ts';
 import type { Shells } from './shells.ts';
 import type { TicketFetches } from './ticket-fetches.ts';
 import { parsePageMessage } from './protocol.ts';
@@ -134,6 +135,9 @@ export interface ActionDeps {
   /** Issue #199 (S2 7.10): `act shell`, a shell under the session terminal the act names
    *  (shells.ts, one per server). Absent: the kind answers "skydeck cannot do that action". */
   shells?: Pick<Shells, 'open'>;
+  /** Fork plan unit 3 (S2 12.6): `act send`, a prompt typed into a session's terminal (send.ts,
+   *  one per server). Absent: the kind answers "skydeck cannot do that action". */
+  sends?: Pick<Sends, 'send'>;
 }
 
 /** A result without its `t` and `id`, which `act` adds. */
@@ -585,6 +589,11 @@ export function createActions(deps: ActionDeps): ActionHandler {
           flags = split.flags;
         }
         return restarted(await restarts.restart(action.term, action.sessionId, flags));
+      }
+      case 'send': {
+        if (deps.sends === undefined) return refusal(NOT_AN_ACTION);
+        const sent = await deps.sends.send(action.term, action.text);
+        return sent.ok ? DONE : refusal(sent.error);
       }
       case 'settings':
         return deps.settings === undefined

@@ -158,6 +158,10 @@ export interface ResizeMessage {
  *  a removed one) when given; `favourite-remove` removes the favourite whose text is exactly
  *  `text`. What a favourite may be is the server's rule (src/window/favourites.ts).
  *
+ *  Fork plan unit 3 (S2 12.6): `send` types the prompt `text` (at most 64 KiB) into the window's
+ *  terminal `term`: the server clears Claude's draft, pastes the text and presses Enter
+ *  (src/window/send.ts); the text is never stored or logged.
+ *
  *  F30: `end-session` is the dialog's `End session and mark done` for the session `sessionId`
  *  that the window's terminal `term` holds: the server marks it done and hangs its program up
  *  (src/window/end-session.ts); its `result` comes once the program has ended (`ended` true) or
@@ -270,6 +274,7 @@ export type ActMessage =
       mark?: 'done' | 'park';
     }
   | { t: 'act'; id: number; kind: 'restart'; term: string; sessionId: string; flags?: string }
+  | { t: 'act'; id: number; kind: 'send'; term: string; text: string }
   | { t: 'act'; id: number; kind: 'settings' }
   | {
       t: 'act';
@@ -1087,6 +1092,8 @@ function text(limit: number): Check {
 const TEXT = text(TEXT_LIMIT);
 const PATH = text(PATH_LIMIT);
 const NOTE = text(NOTE_LIMIT);
+/** A prompt of the chat's composer (`send.text`): as large as `input.data`. */
+const PROMPT = text(DATA_LIMIT);
 
 /** A byte string (S2 8.2.3 `binary`): each character U+0000–U+00FF. */
 function bytes(limit: number): Check {
@@ -1330,6 +1337,7 @@ const ACTS: Readonly<Record<string, Check>> = {
   restart: object({ t: ANY, id: COUNT, kind: ANY, term: TERM, sessionId: SESSION, flags: TEXT }, [
     'flags',
   ]),
+  send: object({ t: ANY, id: COUNT, kind: ANY, term: TERM, text: PROMPT }),
   // F36 (S2 12.13): the settings screen. The key is a text; the table decides which it may be.
   settings: object({ t: ANY, id: COUNT, kind: ANY }),
   'setting-set': object({ t: ANY, id: COUNT, kind: ANY, key: TEXT, value: SETTING_VALUE }),

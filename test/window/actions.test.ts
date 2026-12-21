@@ -145,6 +145,8 @@ function harness(
     mark?: ActionDeps['mark'];
     /** S2 12.4's `doneUnread` dep. */
     doneUnread?: ActionDeps['doneUnread'];
+    /** Fork plan unit 3's `sends` dep; absent: the kind `send` has none. */
+    sends?: ActionDeps['sends'];
   } = {},
 ): Harness {
   const events: Events = [];
@@ -184,6 +186,7 @@ function harness(
     },
     ...(options.mark === undefined ? {} : { mark: options.mark }),
     ...(options.doneUnread === undefined ? {} : { doneUnread: options.doneUnread }),
+    ...(options.sends === undefined ? {} : { sends: options.sends }),
   });
   return {
     d,
@@ -2710,6 +2713,41 @@ describe('issue #234: the acts that start programs look at the startup files fir
     assert.deepEqual(
       await busy.act({ t: 'act', id: 32, kind: 'env-hint-seen' }),
       refused(32, "skydeck's database is busy; try again"),
+    );
+  });
+
+  test('send hands the text to sends, answers ok or the refusal in its words; without the dep it is not an action', async (t) => {
+    const d = testDeck(t);
+    const given: string[] = [];
+    const h = harness(d, {
+      sends: {
+        async send(term, text) {
+          given.push(`${term} ${text}`);
+          return text === 'no'
+            ? { ok: false, kind: 'waiting', error: 'Claude waits for an answer' }
+            : { ok: true };
+        },
+      },
+    });
+    const send = (id: number, text: string): ActMessage => ({
+      t: 'act',
+      id,
+      kind: 'send',
+      term: '0123456789ab',
+      text,
+    });
+    assert.deepEqual(await h.act(send(40, 'hello')), ok(40));
+    assert.deepEqual(await h.act(send(41, 'no')), refused(41, 'Claude waits for an answer'));
+    assert.deepEqual(given, ['0123456789ab hello', '0123456789ab no']);
+    assert.equal(h.logs.join('\n').includes('hello'), false);
+
+    assert.deepEqual(
+      await harness(d).act(send(42, 'hello')),
+      refused(42, 'skydeck cannot do that action'),
+    );
+    assert.deepEqual(
+      await h.act(send(43, 'x'.repeat(64 * 1024 + 1))),
+      refused(43, 'skydeck cannot do that action'),
     );
   });
 
