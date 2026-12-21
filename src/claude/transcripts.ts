@@ -311,30 +311,37 @@ function endsALine(files: Files, path: string, offset: number): boolean {
   return byte.length === 1 && byte[0] === NEWLINE;
 }
 
+/** The part of a `TranscriptFile` that a read needs. */
+export type ReadableFile = Pick<TranscriptFile, 'path' | 'size'>;
+
 /**
- * Reads bytes [previous.sizeRead, file.size) — or from 0 with EMPTY_FACTS when previous is null or
- * file.size < previous.sizeRead (shrunk) — splits on byte 0x0A, folds the complete lines, and
- * leaves a last line without a newline for the next read (sizeRead stops after the last 0x0A).
- * A file whose byte before `previous.sizeRead` is not a newline was replaced: it is read from the
- * start too. `prUrls` are those of the lines read now. Throws what `Files.readBytes` throws, for example when
- * the file has disappeared since it was listed.
- *
- * The file is read in pieces of a few megabytes and every line is decoded on its own, so that
- * a multi-byte character is never split, and only the lines of one piece are in memory at once.
+ * Whether a read can go on from `sizeRead`, where the last one stopped: the file has not shrunk,
+ * and the byte before `sizeRead` is a newline as it was in the file the offset was taken from. A
+ * file that fails this was replaced and is read from the start.
  */
-export function readTranscript(
+export function canResume(files: Files, file: ReadableFile, sizeRead: number | null): boolean {
+  return (
+    sizeRead !== null &&
+    file.size >= sizeRead &&
+    (file.size === sizeRead || endsALine(files, file.path, sizeRead))
+  );
+}
+
+/**
+ * Reads bytes [start, file.size) in pieces of a few megabytes, splits them on byte 0x0A and hands
+ * the complete lines of each piece to `onLines`, each decoded on its own so that a multi-byte
+ * character is never split and only the lines of one piece are in memory at once. A last line
+ * without a newline is left for the next read. Returns the offset after the last newline, where
+ * the next read starts. Throws what `Files.readBytes` throws, for example when the file has
+ * disappeared since it was listed.
+ */
+export function readLines(
   files: Files,
-  file: TranscriptFile,
-  previous: { facts: TranscriptFacts; sizeRead: number } | null,
-): TranscriptRead {
-  const resumed =
-    previous !== null &&
-    file.size >= previous.sizeRead &&
-    (file.size === previous.sizeRead || endsALine(files, file.path, previous.sizeRead));
-  let facts = resumed ? previous.facts : EMPTY_FACTS;
-  const start = resumed ? previous.sizeRead : 0;
+  file: ReadableFile,
+  start: number,
+  onLines: (lines: string[]) => void,
+): number {
   let sizeRead = start;
-  const prUrls: string[] = [];
   // Bytes after the last newline seen so far: the start of a line whose end is not read yet.
   let pending: Uint8Array[] = [];
 
@@ -359,13 +366,32 @@ export function readTranscript(
         }
         from = end + 1;
       }
-      const folded = foldLines(facts, lines);
-      facts = folded.facts;
-      for (const url of folded.prUrls) {
-        prUrls.push(url);
-      }
+      onLines(lines);
     }
     offset += bytes.length;
   }
+  return sizeRead;
+}
+
+/**
+ * Reads bytes [previous.sizeRead, file.size) — or from 0 with EMPTY_FACTS when previous is null or
+ * the file cannot be resumed (`canResume`) — and folds the complete lines (`readLines`).
+ * `prUrls` are those of the lines read now.
+ */
+export function readTranscript(
+  files: Files,
+  file: TranscriptFile,
+  previous: { facts: TranscriptFacts; sizeRead: number } | null,
+): TranscriptRead {
+  const resumed = previous !== null && canResume(files, file, previous.sizeRead);
+  let facts = resumed ? previous.facts : EMPTY_FACTS;
+  const prUrls: string[] = [];
+  const sizeRead = readLines(files, file, resumed ? previous.sizeRead : 0, (lines) => {
+    const folded = foldLines(facts, lines);
+    facts = folded.facts;
+    for (const url of folded.prUrls) {
+      prUrls.push(url);
+    }
+  });
   return { facts, sizeRead, prUrls };
 }
