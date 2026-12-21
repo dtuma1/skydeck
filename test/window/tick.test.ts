@@ -271,6 +271,28 @@ describe('the schedule (S2 10.1)', () => {
   });
 });
 
+describe("the fork's chat feed on the tick (S2 8.2.9)", () => {
+  test('is read every second, and a throw is logged by kind and the tick goes on', async (t) => {
+    const f = fixture(t);
+    let reads = 0;
+    const feeding = createTick({
+      ...f.deps,
+      chats: {
+        tick: () => {
+          reads++;
+          throw new TypeError('marker-chat');
+        },
+      },
+    });
+    t.after(() => feeding.stop());
+    for (let i = 0; i < 5; i++) await feeding.run();
+    assert.equal(reads, 5);
+    assert.ok(f.logs.some((line) => line.includes('the chats') && line.includes('TypeError')));
+    assert.ok(f.logs.every((line) => !line.includes('marker')));
+    assert.ok(f.pushes() >= 3, 'the lists still went out');
+  });
+});
+
 describe('keepers.log (S2 4.2)', () => {
   test('is rotated once a minute on the tick', async (t) => {
     const f = fixture(t);

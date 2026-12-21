@@ -38,6 +38,11 @@
  * connection is dropped, what is still queued of the latest snap not counted. With 64
  * connections waiting for their hello, a newcomer drops the one that has waited longest.
  *
+ * The chat feed (S2 8.2.9, docs/plans/chat-view.md). A page's `chat-watch` goes to `chats`, which
+ * sends the messages through the page's `chat`: a full page (`reset`) goes out like a snap, never
+ * counted toward BEHIND_BYTES and held back only while the page is behind; the changes after it are
+ * dropped while the page is behind, and `chats` sends the full page again once it has drained.
+ *
  * Logs carry fixed text and the validators' kinds, never what a page sent and never a key.
  */
 import type { IncomingMessage } from 'node:http';
@@ -56,10 +61,12 @@ import {
 } from './auth.ts';
 import type { Tokens } from './auth.ts';
 import { isBusy } from './busy.ts';
+import type { ChatPage, Chats } from './chats.ts';
 import type { ActionHandler, PageInfo, StreamSink, TerminalHub } from './hub.ts';
 import { encodeOutputFrame, parsePageMessage } from './protocol.ts';
 import type {
   ActMessage,
+  ChatFeedMessage,
   EnvHintPayload,
   InputMessage,
   ListMessage,
@@ -120,6 +127,9 @@ export interface PagesDeps {
   /** Issue #205: told the colours with each `hub.setTheme`, after it (the theme file). Must not
    *  throw. Absent: nobody is. */
   colours?: (theme: ThemePayload) => void;
+  /** The fork's chat feed (S2 8.2.9): told each page's `chat-watch`, its drain and its end. Absent:
+   *  a `chat-watch` is accepted and nothing is sent. */
+  chats?: Chats;
 }
 
 export interface Pages {
@@ -234,6 +244,8 @@ interface Connection extends PageState {
   stopListTimer: (() => void) | null;
   /** A pushList came within that second. */
   listDirty: boolean;
+  /** What the chat feed sends this page's chats through. */
+  readonly chatPage: ChatPage;
 }
 
 /** The bytes a server frame of `payload` bytes takes (RFC 6455 5.2: no mask, one frame). */
@@ -579,6 +591,7 @@ export function createPages(deps: PagesDeps): Pages {
       conn.listForced = false;
       sendList(conn, force);
     }
+    deps.chats?.drained(conn.chatPage);
   };
 
   const onInput = (conn: Connection, input: InputMessage): void => {
@@ -593,6 +606,21 @@ export function createPages(deps: PagesDeps): Pages {
       const shown = hub.list().find((term) => term.id === input.term)?.sessionId ?? null;
       if (shown !== null) deps.seen.typed(conn, shown);
     }
+  };
+
+  /**
+   * S2 8.2.9: one batch of a chat's messages to the page. False while the page is behind (a full
+   * page is held back too, and sent at the drain); a full page is written as a snap, which a page
+   * is never made behind by.
+   */
+  const sendChat = (conn: Connection, frames: ChatFeedMessage[]): boolean => {
+    if (conn.phase !== 'open') return true;
+    const reset = frames[0]?.reset === true;
+    if (reset ? conn.behind : isBehind(conn)) return false;
+    guard(conn, () => {
+      for (const frame of frames) write(conn, JSON.stringify(frame), reset);
+    });
+    return true;
   };
 
   const onAct = (conn: Connection, action: ActMessage): void => {
@@ -802,6 +830,9 @@ export function createPages(deps: PagesDeps): Pages {
       case 'act':
         onAct(conn, message);
         return;
+      case 'chat-watch':
+        deps.chats?.watch(conn.chatPage, message.chats);
+        return;
     }
   };
 
@@ -821,6 +852,7 @@ export function createPages(deps: PagesDeps): Pages {
     for (const attachment of attachments) attempt(() => endStream(attachment));
     for (const attachment of attachments) attempt(() => sizeEvent(conn, 'detach', attachment.term));
     attempt(() => deps.seen?.gone(conn));
+    attempt(() => deps.chats?.gone(conn.chatPage));
   };
 
   /**
@@ -873,6 +905,7 @@ export function createPages(deps: PagesDeps): Pages {
       lastList: null,
       stopListTimer: null,
       listDirty: false,
+      chatPage: { chat: (frames) => sendChat(conn, frames) },
     };
     connections.add(conn);
     void closed.then(() => {
