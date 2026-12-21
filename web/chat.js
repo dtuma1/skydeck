@@ -29,6 +29,7 @@ import {
   toolState,
   watchList,
 } from './chat-text.js';
+import { PENDING_MS, stillPending } from './composer-text.js';
 import { parseMarkdown } from './markdown.js';
 import { renderMarkdown } from './markdown-view.js';
 
@@ -202,7 +203,8 @@ export function createChat(root, deps) {
   const earlierButton = /** @type {HTMLButtonElement} */ (element('button', 'chat-earlier'));
   earlierButton.type = 'button';
   const list = element('div', 'chat-rows');
-  inner.append(status, earlierButton, list);
+  const pendingHost = element('div', 'chat-pending-rows');
+  inner.append(status, earlierButton, list, pendingHost);
   scroll.appendChild(inner);
   const jump = /** @type {HTMLButtonElement} */ (element('button', 'chat-jump'));
   jump.type = 'button';
@@ -230,6 +232,10 @@ export function createChat(root, deps) {
   const views = new Map();
   /** @type {Map<HTMLElement, ReturnType<typeof setTimeout>>} */
   const flashes = new Map();
+  /** The prompts sent from the composer that the transcript does not show yet, by session. @type {Map<string, import('./composer-text.js').Pending[]>} */
+  const pendingBy = new Map();
+  let nextPending = 0;
+  let expiry = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
 
   const mainRows = createRows(list, signatureOf, build);
 
@@ -616,6 +622,7 @@ export function createChat(root, deps) {
     toolsButton.title = showTools ? CHAT_TEXTS.toolsTipOn : CHAT_TEXTS.toolsTipOff;
     toolsButton.setAttribute('aria-pressed', String(showTools));
     mainRows.update(cut.items);
+    drawPending(messages, main !== undefined);
     for (const agent of threads) {
       drawThread(agent);
     }
@@ -670,6 +677,41 @@ export function createChat(root, deps) {
           ? same
           : scroll;
     target.focus({ preventScroll: true });
+  }
+
+  /**
+   * The sends the transcript does not show yet, as faded user bubbles after the messages.
+   * @param {readonly ChatMessage[]} messages
+   * @param {boolean} loaded the main feed came: only then can a message answer a send
+   */
+  function drawPending(messages, loaded) {
+    if (expiry !== null) {
+      clearTimeout(expiry);
+      expiry = null;
+    }
+    const now = Date.now();
+    const held = session === null ? [] : (pendingBy.get(session) ?? []);
+    const left = stillPending(held, loaded ? messages : [], now);
+    if (session !== null) {
+      if (left.length === 0) {
+        pendingBy.delete(session);
+      } else {
+        pendingBy.set(session, left);
+      }
+    }
+    pendingHost.replaceChildren(
+      ...left.map((sent) => {
+        const row = element('div', 'chat-row chat-user chat-pending');
+        const bubble = element('div', 'chat-bubble-user');
+        bubble.appendChild(element('div', 'chat-text', sent.text));
+        row.appendChild(bubble);
+        return row;
+      }),
+    );
+    const first = left[0];
+    if (first !== undefined) {
+      expiry = setTimeout(() => draw(true), Math.max(0, first.at + PENDING_MS - now) + 50);
+    }
   }
 
   /** @param {string} agent */
@@ -840,6 +882,21 @@ export function createChat(root, deps) {
       if (id !== null && working !== busy) {
         busy = working;
         draw(false);
+      }
+    },
+    /**
+     * A prompt the server took from the composer: it shows after the messages until the transcript
+     * has a user message with its text, or 60 seconds pass.
+     * @param {string} id the session it was sent to
+     * @param {string} text
+     * @param {number} at epoch milliseconds
+     */
+    sent(id, text, at) {
+      const kept = (pendingBy.get(id) ?? []).filter((one) => at - one.at < PENDING_MS);
+      pendingBy.set(id, [...kept, { id: ++nextPending, text, at }]);
+      if (id === session) {
+        stuck = true;
+        draw();
       }
     },
     /** @returns {string | null} */
