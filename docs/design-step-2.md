@@ -4673,8 +4673,12 @@ nothing; `ls` is unchanged.
   and summary of the running tool while tool calls are hidden. Only the last 300 rows are drawn,
   from the start of their group when that is near; `N earlier messages` draws 300 more and keeps the
   place. The chat sticks to the end while it is at the end (within 40 px), keeps its place when
-  scrolled up, then shows a button, `↓` or `New messages ↓`, that goes to the end; it is one Tab
-  stop (`role="log"`) that scrolls with the arrow, Page and Home / End keys. Before the first
+  scrolled up, then shows a button, `↓` or `New messages ↓`, that goes to the end; the scroll
+  box (`role="log"`) scrolls with the arrow, Page and Home / End keys. The Tab order is the
+  document's: the `Tool calls` button, the scroll box, `N earlier messages` when it shows, then
+  each row's opener (a thinking, tool or subagent line), Copy button and link in the order of the
+  rows, and last the `↓` button when it shows. A row that opens or closes, or is drawn again,
+  keeps the keyboard on its opener. Before the first
   `chat` it says `Loading the chat…`, an empty chat `No messages yet.`. It takes no input: no
   composer and no answer panel yet (docs/plans/chat-view.md, units 3 and 4). Colours are the page's
   variables only.
