@@ -8,6 +8,13 @@
  * call written before it, and a command line can replace the text typed before it.
  */
 
+const AGENT_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+
+/** Whether `text` can name a subagent's transcript, `agent-<id>.jsonl`: no path separator in it. */
+export function isAgentId(text: string): boolean {
+  return AGENT_ID.test(text);
+}
+
 export interface ChatImage {
   /** The type the transcript row names; null when the row has no base64 bytes of a served type. */
   mime: 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp' | null;
