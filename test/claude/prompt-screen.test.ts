@@ -88,6 +88,23 @@ describe(`readPromptScreen on Claude Code ${VERSION}'s screens`, () => {
     assert.deepEqual(readPromptScreen(await rowsOf(lines)), { kind: 'dialog' });
   });
 
+  test('a dialog drawn right over an empty box is the dialog, not the prompt', async () => {
+    const rule = '─'.repeat(80);
+    const dialog = [' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '', ' esc to cancel'];
+    const lines = `${[...dialog, rule, '❯\u00a0', rule].join('\n')}\n`;
+    assert.deepEqual(readPromptScreen(await rowsOf(lines)), { kind: 'dialog' });
+    const tight = `${[' Do you want to proceed?', ' ❯ 1. Yes', rule, '❯\u00a0', rule].join('\n')}\n`;
+    assert.deepEqual(readPromptScreen(await rowsOf(tight)), { kind: 'dialog' });
+    const footer = `${[' esc to cancel', rule, '❯\u00a0', rule].join('\n')}\n`;
+    assert.deepEqual(readPromptScreen(await rowsOf(footer)), { kind: 'dialog' });
+  });
+
+  test('a dialog text above a blank row does not touch the box under it', async () => {
+    const rule = '─'.repeat(80);
+    const lines = `${[' esc to cancel', '', rule, '❯\u00a0', rule].join('\n')}\n`;
+    assert.deepEqual(readPromptScreen(await rowsOf(lines)), input(''));
+  });
+
   test('a screen that is not Claude Code is unknown', async () => {
     assert.deepEqual(await fixture('shell-prompt'), { kind: 'unknown' });
     assert.deepEqual(readPromptScreen([]), { kind: 'unknown' });

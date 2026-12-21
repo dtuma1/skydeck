@@ -83,6 +83,21 @@ function popupPick(rows: readonly ScreenRow[], top: number): string | null | und
 }
 
 /**
+ * Whether the rows over the top rule, up to the nearest blank row, have a dialog's choice or
+ * footer. A popup's highlighted entry (`  ❯ /model`, not a numbered choice) is not one.
+ */
+function dialogAbove(texts: readonly string[], top: number, popup: boolean): boolean {
+  for (let at = top - 1; at >= 0; at--) {
+    const text = texts[at] ?? '';
+    if (text.trim() === '') return false;
+    const pick = popup ? HIGHLIGHT.exec(text) : null;
+    if (pick !== null && !/^\d+\.?$/.test(pick[1] ?? '')) continue;
+    if (CHOICE.test(text) || DIALOG_FOOTER.test(text)) return true;
+  }
+  return false;
+}
+
+/**
  * The screen without an input box: a menu (it says how to navigate, or it searches), a dialog (it
  * says how to cancel, confirm or select, or has a choice), else unknown. AskUserQuestion's footer
  * says both `enter to select` and how to navigate: a dialog.
@@ -101,7 +116,8 @@ function withoutBox(texts: readonly string[]): PromptScreen {
 /**
  * Reads the bottom of Claude Code's screen. Its input box is the last pair of full rules (`─`)
  * with a first row of `❯` or `!` and a no-break space; at most a footer follows it, without a
- * dialog's or a menu's footer or choice (else the box is one a dialog shows). A row of
+ * dialog's or a menu's footer or choice (else the box is one a dialog shows), and no choice or
+ * footer of a dialog in the rows over it up to a blank row. A row of
  * `  ❯ ` right over the box is a popup's highlighted entry (slash commands, files). Without a box,
  * a footer of `to navigate` or a `⌕` search row is a menu, one of `esc to cancel`, `enter to
  * confirm` or an indented `❯` choice a dialog.
@@ -118,5 +134,6 @@ export function readPromptScreen(rows: readonly ScreenRow[]): PromptScreen {
   const box = own ? boxOf(rows.slice(top + 1, bottom)) : null;
   if (box === null) return withoutBox(texts);
   const pick = popupPick(rows, top);
+  if (dialogAbove(texts, top, pick !== undefined)) return { kind: 'dialog' };
   return pick === undefined ? { kind: 'input', box } : { kind: 'menu', box, pick };
 }
