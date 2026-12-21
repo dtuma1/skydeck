@@ -3,7 +3,7 @@
 // a page that was behind gets a full page again when it drained. On real files in the sandbox, with
 // the transcripts table as a list. Every text is synthetic.
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -414,4 +414,50 @@ test('a table that cannot be read is logged by its kind and tried again', (t) =>
   failing = false;
   chats.tick();
   assert.equal(logs.length, 1);
+});
+
+test('a message is sized in bytes, not in characters', (t) => {
+  const r = rig(t);
+  r.table.push(row(S1, r.path));
+  const wide = '\u20ac'.repeat(60_000);
+  r.write(rows(...[1, 2, 3].map((n) => prompt(`${n}${wide}`))));
+  const page = viewer();
+  r.chats.watch(page, [MAIN]);
+  const [frames] = page.got;
+  assert.equal(frames?.length, 3);
+});
+
+test('a path that is gone is looked up again, and a newer transcript is followed', (t) => {
+  const r = rig(t);
+  const newer = join(dirname(r.path), 'newer.jsonl');
+  r.table.push(row(S1, r.path));
+  r.write(rows(prompt('alpha one')));
+  const page = viewer();
+  r.chats.watch(page, [MAIN]);
+  page.take();
+  rmSync(r.path);
+  r.table.splice(0, r.table.length, row(S1, newer));
+  writeFileSync(newer, rows(prompt('alpha one'), prompt('beta two')));
+  r.chats.tick();
+  assert.ok(texts(page.take()).includes('beta two'));
+});
+
+test('the transcripts table is listed once in a tick, whatever the number of chats', (t) => {
+  const r = rig(t);
+  let listed = 0;
+  const chats = createChats({
+    files: r.files,
+    store: {
+      transcripts: () => {
+        listed++;
+        return [];
+      },
+    },
+    log: () => {},
+  });
+  const page = viewer();
+  chats.watch(page, [MAIN, { session: S2, agent: null }]);
+  listed = 0;
+  chats.tick();
+  assert.equal(listed, 1);
 });

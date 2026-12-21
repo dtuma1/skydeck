@@ -22,6 +22,7 @@ import { isAgentId } from '../claude/chat-types.ts';
 import type { ChatMessage } from '../claude/chat-types.ts';
 import type { Files } from '../platform/types.ts';
 import type { Store } from '../store/store.ts';
+import type { TranscriptRow } from '../store/types.ts';
 import { failureKind } from './auth.ts';
 import type { ChatFeedMessage, ChatRefPayload } from './protocol.ts';
 
@@ -82,7 +83,7 @@ function framesOf(
   let group: ChatMessage[] = [];
   let bytes = 0;
   for (const message of messages) {
-    const size = messages.length === 1 ? 0 : JSON.stringify(message).length;
+    const size = Buffer.byteLength(JSON.stringify(message));
     if (group.length > 0 && bytes + size > FRAME_BYTES) {
       groups.push(group);
       group = [];
@@ -108,9 +109,12 @@ export function createChats(deps: ChatsDeps): Chats {
   const watched = new Map<string, Watched>();
   const byPage = new Map<ChatPage, Set<string>>();
   let tableFailing: string | null = null;
+  let tickRows: readonly TranscriptRow[] | null = null;
+  let ticking = false;
 
-  const mainPath = (session: string): string | null => {
-    let rows;
+  const listed = (): readonly TranscriptRow[] => {
+    if (ticking && tickRows !== null) return tickRows;
+    let rows: readonly TranscriptRow[];
     try {
       rows = store.transcripts();
       tableFailing = null;
@@ -118,8 +122,14 @@ export function createChats(deps: ChatsDeps): Chats {
       const kind = failureKind(error);
       if (tableFailing !== kind) log(`chats: the transcripts could not be listed (${kind})`);
       tableFailing = kind;
-      return null;
+      rows = [];
     }
+    if (ticking) tickRows = rows;
+    return rows;
+  };
+
+  const mainPath = (session: string): string | null => {
+    const rows = listed();
     let best: { path: string; mtimeNs: bigint } | null = null;
     for (const row of rows) {
       if (row.sessionId !== session || row.missingSinceNs !== null) continue;
@@ -140,9 +150,10 @@ export function createChats(deps: ChatsDeps): Chats {
   };
 
   const read = (w: Watched): void => {
-    const path = pathOf(w);
-    if (path === null) return;
     try {
+      if (w.path !== null && files.lstat(w.path)?.kind !== 'file') w.path = null;
+      const path = pathOf(w);
+      if (path === null) return;
       w.state = readChat(files, path, w.state, w.ref.agent !== null) ?? w.state;
       w.failing = null;
     } catch (error) {
@@ -217,11 +228,18 @@ export function createChats(deps: ChatsDeps): Chats {
       byPage.delete(page);
     },
     tick() {
-      for (const w of watched.values()) {
-        read(w);
-        for (const [page, sent] of w.pages) {
-          if (!sent.lost) push(w, page, sent);
+      ticking = true;
+      tickRows = null;
+      try {
+        for (const w of watched.values()) {
+          read(w);
+          for (const [page, sent] of w.pages) {
+            if (!sent.lost) push(w, page, sent);
+          }
         }
+      } finally {
+        ticking = false;
+        tickRows = null;
       }
     },
     count: () => watched.size,
