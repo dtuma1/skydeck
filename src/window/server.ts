@@ -18,6 +18,7 @@
 import { join } from 'node:path';
 
 import pkg from '../../package.json' with { type: 'json' };
+import { liveStatusOf } from '../claude/live.ts';
 import { procStartFromStat } from '../claude/procstat.ts';
 import { SkydeckError } from '../platform/errors.ts';
 import { isoFromNs } from '../platform/time.ts';
@@ -843,7 +844,8 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
     const sends = createSends({
       hub: created,
       clock,
-      status: (sessionId) => attending.attention.facts().live.get(sessionId)?.status ?? null,
+      live: (sessionId) =>
+        liveStatusOf(deck.platform.files, deck.platform.proc, deck.places.claudeHome, sessionId),
       log,
     });
     const acting = createActions({

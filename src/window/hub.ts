@@ -3,6 +3,7 @@
  * against `TerminalHub` and `ActionHandler`; the terminal registry implements `TerminalHub`, the
  * actions implement `ActionHandler`. Types only.
  */
+import type { ScreenRow } from '../claude/prompt-screen.ts';
 import type { KeeperExit } from './frames.ts';
 import type { ActMessage, ResultMessage, ThemePayload, ViewMessage } from './protocol.ts';
 
@@ -136,6 +137,12 @@ export interface TerminalHub {
    * none.
    */
   shells?(): readonly ShellInfo[];
+  /**
+   * Fork plan unit 3: the visible rows of a terminal's screen side at the current point of its
+   * chain; null for an unknown terminal, a shell or one without a screen. Optional: a hub without
+   * it shows none (the composer sends nothing).
+   */
+  screenRows?(termId: string): Promise<ScreenRow[] | null>;
   /** The colours the last focused page reported, for OSC 10 and 11 (S2 7.2). Pages calls it when
    *  a page starts focused and when a page reports focus (with the theme of its start, or of its
    *  latest `theme` message; ruled), and when the page that had focus last sends `theme`

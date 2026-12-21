@@ -370,7 +370,11 @@ function caret(char: string): string {
 }
 
 function pump(): void {
-  while (!blocked && pending !== '') {
+  if (boxed) {
+    pumpBox();
+    return;
+  }
+  while (!blocked && !boxed && pending !== '') {
     const control = /[\x00-\x1f\x7f]/.exec(pending);
     const end = control === null ? pending.length : control.index;
     if (end > 0) {
@@ -399,7 +403,8 @@ function pump(): void {
       draw(caret(char));
     }
   }
-  flush();
+  if (boxed) pumpBox();
+  else flush();
 }
 
 function promptText(): string {
@@ -409,7 +414,7 @@ function promptText(): string {
 /** Puts the prompt up and handles the input that waited. */
 function unblock(): void {
   blocked = false;
-  draw(promptText());
+  if (!boxed) draw(promptText());
   pump();
 }
 
@@ -436,11 +441,21 @@ function command(text: string): void {
       // An exit status is one byte: record the one the process really ends with.
       finish(/^[0-9]+$/.test(rest) ? Number(rest) % 256 : 1, null, false);
     case '/clear':
-      runHook('SessionEnd', { reason: 'clear' });
-      sessionId = randomUUID();
-      name = null;
-      runHook('SessionStart', { source: 'clear' });
-      writeLive();
+      clearSession();
+      break;
+    case '/box':
+      boxed = true;
+      break;
+    case '/dialog':
+      view = 'dialog';
+      break;
+    case '/menu':
+      view = 'menu';
+      break;
+    case '/dialog-on-paste':
+    case '/clear-on-paste':
+    case '/hide-paste':
+      onPaste = word;
       break;
     case '/busy':
       setStatus('busy', null);
@@ -507,7 +522,87 @@ function command(text: string): void {
     default:
       draw(`unknown command: ${word}\n`);
   }
-  draw(promptText());
+  if (boxed) drawBox();
+  else draw(promptText());
+}
+
+function clearSession(): void {
+  runHook('SessionEnd', { reason: 'clear' });
+  sessionId = randomUUID();
+  name = null;
+  runHook('SessionStart', { source: 'clear' });
+  writeLive();
+}
+
+// ---------------------------------------------------------------------------------------------
+// Box mode (`/box`, fork plan unit 3): Claude Code's input box as the composer reads it
+// (src/claude/prompt-screen.ts), with a bracketed paste put into it, a dialog and a menu. Enter
+// in the box runs a command or clears it; Enter in the dialog answers it; Ctrl+U clears a line.
+
+let boxed = false;
+let boxText = '';
+let view: 'box' | 'dialog' | 'menu' = 'box';
+/** What the next paste does: opens the dialog, starts a new session, or never shows. */
+let onPaste: string | null = null;
+const PASTE_START = `${ESC}[200~`;
+const PASTE_END = `${ESC}[201~`;
+
+function pumpBox(): void {
+  while (!blocked && pending !== '') {
+    if (pending.startsWith(PASTE_START)) {
+      const end = pending.indexOf(PASTE_END);
+      if (end === -1) break;
+      pasted(pending.slice(PASTE_START.length, end));
+      pending = pending.slice(end + PASTE_END.length);
+      continue;
+    }
+    if (PASTE_START.startsWith(pending)) break;
+    const char = pending[0] as string;
+    pending = pending.slice(1);
+    if (char === '\r') {
+      boxEnter();
+    } else if (char === '\x15') {
+      boxText = boxText.slice(0, boxText.lastIndexOf('\n') + 1);
+    } else if (char >= ' ') {
+      boxText += char;
+    }
+  }
+  drawBox();
+  flush();
+}
+
+function pasted(text: string): void {
+  const action = onPaste;
+  onPaste = null;
+  if (action === '/hide-paste') return;
+  boxText += text;
+  if (action === '/dialog-on-paste') view = 'dialog';
+  if (action === '/clear-on-paste') clearSession();
+}
+
+function boxEnter(): void {
+  const entered = boxText;
+  boxText = '';
+  if (view !== 'box') {
+    view = 'box';
+  } else if (entered.startsWith('/')) {
+    command(entered);
+  }
+}
+
+function drawBox(): void {
+  const width = Math.max(size().cols ?? 80, 20);
+  const rule = '─'.repeat(width);
+  const lines = [`standin ${sessionId.slice(0, 8)}`, ''];
+  if (view === 'dialog') {
+    lines.push(rule, ' Bash command', ' Do you want to proceed?', ' ❯ 1. Yes', '   2. No', '');
+    lines.push(' esc to cancel');
+  } else if (view === 'menu') {
+    lines.push('  ❯ an earlier prompt', '  ⌕ Filter history…', '', '  ↑/↓ to navigate · esc to cancel');
+  } else {
+    lines.push(rule, `❯\u00a0${boxText.split('\n').join('\n  ')}`, rule, '  ? for shortcuts');
+  }
+  draw(`${ESC}[H${ESC}[2J${lines.join('\n')}`);
 }
 
 /** A box around the whole screen with its size in it; the prompt goes inside. */
@@ -599,6 +694,11 @@ process.stdout.on('resize', () => {
     return;
   }
   record({ ev: 'resize', cols, rows });
+  if (boxed) {
+    drawBox();
+    flush();
+    return;
+  }
   const prompt = blocked ? '' : `${promptText()}${lineEcho}`;
   draw(onAlt ? `${frame()}${prompt}` : `\r${ESC}[2Ksize ${cols}x${rows}\n${prompt}`);
   flush();

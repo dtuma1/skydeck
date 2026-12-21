@@ -52,6 +52,7 @@ import { parsePidLine, pidLineState } from './pidline.ts';
 import type { ThemePayload } from './protocol.ts';
 import { keepersThatMayLive, listKeeperLines, removeDeadKeeperFiles } from './runtime.ts';
 import type { RuntimeFiles } from './runtime.ts';
+import type { ScreenRow } from '../claude/prompt-screen.ts';
 import { createScreen } from './screen.ts';
 import type { ScreenSide } from './screen.ts';
 import type { XtermModules } from './xterm.ts';
@@ -184,6 +185,8 @@ export interface Registry extends TerminalHub {
   end(termId: string): 'ok' | 'cannot' | 'unknown';
   /** Issue #166: the hub's `holdSlot`, which the registry always has. */
   holdSlot(termId: string): SlotHold | null;
+  /** Fork plan unit 3: the hub's `screenRows`, which the registry always has. */
+  screenRows(termId: string): Promise<ScreenRow[] | null>;
   /**
    * Issue #199 (S2 7.10): the sessions' shells, each while the session terminal it belongs to is
    * listed and it starts, runs or is reconnected to. Never in `list()` nor in `rediscover`'s
@@ -2142,6 +2145,13 @@ export function createRegistry(deps: RegistryDeps): Registry {
       ),
     spawnShell,
     attach,
+    screenRows(termId) {
+      const term = terms.get(termId);
+      if (term === undefined || term.shell !== null || term.screen === null) {
+        return Promise.resolve(null);
+      }
+      return term.screen.visibleRows();
+    },
     input(termId, data) {
       const term = terms.get(termId);
       if (term === undefined) return 'unknown';
