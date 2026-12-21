@@ -5,6 +5,9 @@
 /** @import { Block, Inline } from './markdown.js' */
 import { safeHref } from './markdown.js';
 
+/** The most characters of a code block's language shown. */
+const MAX_LANG = 32;
+
 /**
  * @param {Document} doc
  * @param {string} tag
@@ -85,7 +88,7 @@ function drawBlocks(doc, into, blocks) {
       }
       case 'code': {
         const el = make(doc, 'div', 'md-code');
-        if (block.lang !== '') el.dataset.lang = block.lang;
+        if (block.lang !== '') el.dataset.lang = block.lang.slice(0, MAX_LANG);
         const copy = /** @type {HTMLButtonElement} */ (make(doc, 'button', 'md-copy'));
         copy.type = 'button';
         copy.textContent = 'Copy';

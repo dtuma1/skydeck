@@ -83,6 +83,9 @@
 .md-code[data-lang]::before {
   content: attr(data-lang);
   display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   padding: 0.25em 0.8em;
   border-bottom: 1px solid var(--line);
   color: var(--faint);

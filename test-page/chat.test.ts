@@ -936,6 +936,45 @@ test('the chat view on the page', async (t) => {
   });
 
   await t.test(
+    'a middle click on a link of a message opens it through the window too',
+    async (t) => {
+      const l = await world(t, chromium);
+      l.list();
+      await clickRow(l.page, S1);
+      await l.page.locator('#cards .header-chat').click();
+      l.w.send(
+        frame(S1, null, 1, 1, true, [agent('a1', 'see [the docs](https://example.com/docs)')]),
+      );
+      await l.page.locator('#chat a.md-link').click({ button: 'middle' });
+      const act = await l.w.act(1);
+      assert.equal(act['kind'], 'open-link');
+      assert.equal(act['url'], 'https://example.com/docs');
+      assert.equal(l.page.context().pages().length, 1);
+    },
+  );
+
+  await t.test('a long language word of a code block stays inside the block', async (t) => {
+    const l = await world(t, chromium, { width: 1000, height: 600 });
+    l.list();
+    await clickRow(l.page, S1);
+    await l.page.locator('#cards .header-chat').click();
+    l.w.send(frame(S1, null, 1, 1, true, [agent('a1', `\`\`\`${'x'.repeat(300)}\nok\n\`\`\``)]));
+    await l.page.locator('#chat .md-code').waitFor({ timeout: PAGE_WAIT_MS });
+    const got = await l.page.evaluate(() => {
+      const block = document.querySelector('#chat .md-code') as HTMLElement;
+      const scroll = document.querySelector('#chat .chat-scroll') as HTMLElement;
+      return {
+        lang: block.dataset['lang']?.length,
+        over: block.scrollWidth - block.clientWidth,
+        pageOver: scroll.scrollWidth - scroll.clientWidth,
+      };
+    });
+    assert.equal(got.lang, 32);
+    assert.ok(got.over <= 0, `the block overflows by ${got.over}px`);
+    assert.ok(got.pageOver <= 0, `the chat scrolls sideways by ${got.pageOver}px`);
+  });
+
+  await t.test(
     'the chat sticks to the end while you are at it, keeps its place when you scrolled up and offers a button for the new messages',
     async (t) => {
       const l = await world(t, chromium, { width: 1100, height: 600 });

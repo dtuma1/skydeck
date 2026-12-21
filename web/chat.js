@@ -728,13 +728,27 @@ export function createChat(root, deps) {
       copyText(text, copy);
       return;
     }
+    openLinkOf(event);
+  });
+  root.addEventListener('auxclick', openLinkOf);
+
+  /**
+   * A click or a middle click on a link of a message: it opens through the window, never in the
+   * page.
+   * @param {Event} event
+   */
+  function openLinkOf(event) {
+    const target = event.target;
+    if (!(target instanceof Element)) {
+      return;
+    }
     const link = target.closest('a.md-link');
     const href = link?.getAttribute('href') ?? '';
     if (link !== null && /^https?:/i.test(href)) {
       event.preventDefault();
       deps.openLink(href);
     }
-  });
+  }
 
   /**
    * @param {string} text
