@@ -1,0 +1,12 @@
+ [1mClaude Code[22m v2.1.352
+ Model · Provider
+ /work/project
+
+[38;5;244m────────────────────────────────────────────────────────────────────────────────[39m
+[39m❯ [7m [0m
+[38;5;244m────────────────────────────────────────────────────────────────────────────────[39m
+  ! for shell mode        esc twice to clear input    ctrl+z to suspend
+  / for commands          shift+tab to cycle modes    ctrl+v to paste images
+  @ for file paths        ctrl+o to see transcript    alt+p to switch model
+  shift+← to select text  \ then enter to add a line ctrl+s to stash prompt
+  ctrl+] to open the link                             ctrl+g to edit in $EDITOR

@@ -3,6 +3,7 @@
 // replays, and snapshots that rebuild the screen exactly.
 import type { IBufferCell, Terminal } from '@xterm/headless';
 
+import type { ScreenRow } from '../claude/prompt-screen.ts';
 import { escapeTail } from './escape-tail.ts';
 import type { XtermModules } from './xterm.ts';
 
@@ -19,6 +20,8 @@ export interface ScreenSide {
   goLive(): void;
   /** The snapshot at the current point of the chain (after every queued record), S2 7.2's additions appended. */
   snapshot(): Promise<{ cols: number; rows: number; data: string }>;
+  /** The screen's rows at the current point of the chain, top to bottom (not the scrollback). */
+  visibleRows(): Promise<ScreenRow[]>;
   setTheme(theme: { fg: string; bg: string } | null): void;
   readonly cols: number;
   readonly rows: number;
@@ -256,6 +259,28 @@ function additions(term: Terminal, t: Tracked): string {
   return pen === null ? out : `${out}\x1b[0m${penSgr(pen)}`;
 }
 
+/** The rows of the active buffer's screen, each cell's characters, dim and inverse. */
+function rowsOf(term: Terminal): ScreenRow[] {
+  const buffer = term.buffer.active;
+  const cell = buffer.getNullCell();
+  const rows: ScreenRow[] = [];
+  for (let y = 0; y < term.rows; y++) {
+    const line = buffer.getLine(buffer.baseY + y);
+    const cells = [];
+    for (let x = 0; line !== undefined && x < line.length; x++) {
+      line.getCell(x, cell);
+      if (cell.getWidth() === 0) continue;
+      cells.push({
+        chars: cell.getChars(),
+        dim: cell.isDim() !== 0,
+        inverse: cell.isInverse() !== 0,
+      });
+    }
+    rows.push(cells);
+  }
+  return rows;
+}
+
 /**
  * `answer` receives what the program must get as input (query answers). Scrollback 5,000.
  * Throws a RangeError for a size outside 1–65,535.
@@ -400,6 +425,9 @@ export function createScreen(
         const data = serialized + additions(term, state.tracked) + unfinished();
         return { cols: size.cols, rows: size.rows, data };
       });
+    },
+    visibleRows() {
+      return enqueue(() => (disposed ? [] : rowsOf(term)));
     },
     setTheme(next) {
       theme = next ?? DEFAULT_THEME;
