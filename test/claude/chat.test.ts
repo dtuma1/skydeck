@@ -523,6 +523,33 @@ test('a tool call id repeated in a row with a new uuid keeps one entry in the or
   assert.equal((state.order[0] as ToolMessage).input, 'two');
 });
 
+test('a tool call id repeated after its result keeps the result, the error mark and the agent id', () => {
+  const call = (name: string): string =>
+    assistant([{ type: 'tool_use', id: 'tool-a', name, input: { description: 'look' } }]);
+  const state = fold([
+    call('Agent'),
+    result('tool-a', 'done', { toolUseResult: { agentId: 'agent01' } }),
+    call('Agent'),
+  ]);
+  const tool = state.messages.get('tool-a') as ToolMessage;
+  assert.equal(tool.result, 'done');
+  assert.equal(tool.agentId, 'agent01');
+  assert.equal(tool.isError, false);
+  assert.equal(state.unlinked.size, 0);
+  assert.deepEqual(
+    state.order.map((m) => m.id),
+    ['tool-a'],
+  );
+  assert.equal(tool.v, state.version);
+});
+
+test('a tool call id repeated before its agent id is known stays unlinked', () => {
+  const call = (): string =>
+    assistant([{ type: 'tool_use', id: 'tool-a', name: 'Agent', input: { description: 'look' } }]);
+  const state = fold([call(), call()]);
+  assert.deepEqual([...state.unlinked], ['tool-a']);
+});
+
 test('readChat of a file that does not exist gives the state it was given, or nothing', (t) => {
   const { platform, sandbox } = testPlatform(t);
   const path = join(sandbox.root, 'none.jsonl');

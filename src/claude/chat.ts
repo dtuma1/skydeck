@@ -397,6 +397,8 @@ function readRow(state: ChatState, row: unknown, sidechainOnly: boolean): void {
           ? questions.map((q) => q.question).join(' · ')
           : toolSummary(b.input);
         const name = String(b.name);
+        const prior = state.messages.get(b.id);
+        const kept = prior?.role === 'tool' ? prior : null;
         add(state, {
           id: b.id,
           ts: when,
@@ -405,10 +407,13 @@ function readRow(state: ChatState, row: unknown, sidechainOnly: boolean): void {
           summary,
           input: text,
           inputMore: more,
-          result: null,
+          result: kept?.result ?? null,
+          ...(kept?.resultMore !== undefined && { resultMore: kept.resultMore }),
+          ...(kept?.isError !== undefined && { isError: kept.isError }),
+          ...(kept?.agentId !== undefined && { agentId: kept.agentId }),
           ...(questions && { questions }),
         });
-        if (SPAWNS.has(name)) state.unlinked.add(b.id);
+        if (SPAWNS.has(name) && kept?.agentId === undefined) state.unlinked.add(b.id);
       }
     });
     return;
