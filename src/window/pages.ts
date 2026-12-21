@@ -63,7 +63,7 @@ import type { Tokens } from './auth.ts';
 import { isBusy } from './busy.ts';
 import type { ChatPage, Chats } from './chats.ts';
 import type { ActionHandler, PageInfo, StreamSink, TerminalHub } from './hub.ts';
-import { encodeOutputFrame, parsePageMessage } from './protocol.ts';
+import { BEHIND_BYTES, encodeOutputFrame, parsePageMessage } from './protocol.ts';
 import type {
   ActMessage,
   ChatFeedMessage,
@@ -160,9 +160,6 @@ export interface Pages {
 const PROTOCOL = 1;
 /** S2 8.2.2 step 3: the page's hello comes within 5 seconds. */
 const HELLO_MS = 5_000;
-/** S2 8.2.8: above this many queued bytes (a snap's own not counted) a page gets no output and
- *  no list until its socket has drained. */
-const BEHIND_BYTES = 1024 * 1024;
 /** S2 8.2.8: above this many queued bytes, what is still queued of the latest snap not counted,
  *  the connection is dropped (ruled). */
 const DROP_BYTES = 64 * 1024 * 1024;

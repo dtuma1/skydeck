@@ -307,9 +307,47 @@ test('a session with no transcript yet gives an empty first page, then what appe
   r.write(rows(prompt('alpha one')));
   r.chats.tick();
   const [frame] = page.take();
-  assert.equal(frame?.reset, false);
+  assert.equal(frame?.reset, true);
   assert.equal(frame?.epoch, 1);
   assert.deepEqual(texts([frame as ChatFeedMessage]), ['alpha one']);
+});
+
+test('what a page that was sent nothing gets first is a full page, even when it came late', (t) => {
+  const r = rig(t);
+  const page = viewer();
+  r.chats.watch(page, [MAIN]);
+  page.take();
+  r.table.push(row(S1, r.path));
+  r.write(rows(prompt('alpha one'), prompt('beta two')));
+  r.chats.tick();
+  const [frame, ...more] = page.take();
+  assert.equal(more.length, 0);
+  assert.equal(frame?.reset, true);
+  assert.equal(frame?.version, 2);
+  r.append(rows(prompt('gamma')));
+  r.chats.tick();
+  assert.equal(page.take()[0]?.reset, false);
+});
+
+test('a change larger than the behind limit goes out as a full page, a smaller one as a change', (t) => {
+  const r = rig(t);
+  r.table.push(row(S1, r.path));
+  r.write(rows(prompt('alpha one')));
+  const page = viewer();
+  r.chats.watch(page, [MAIN]);
+  page.take();
+  r.append(rows(prompt('small')));
+  r.chats.tick();
+  assert.equal(page.take()[0]?.reset, false);
+  r.append(rows(prompt('x'.repeat(600 * 1024)), prompt('y'.repeat(600 * 1024))));
+  r.chats.tick();
+  const frames = page.take();
+  assert.equal(frames[0]?.reset, true);
+  assert.equal(frames.filter((frame) => frame.reset).length, 1);
+  assert.equal(texts(frames).length, 4);
+  r.append(rows(prompt('after')));
+  r.chats.tick();
+  assert.equal(page.take()[0]?.reset, false);
 });
 
 test('a transcript marked missing, and the rows of other sessions, are not taken', (t) => {

@@ -25,6 +25,7 @@ import { compareTranscripts } from '../sessions/derive.ts';
 import type { Store } from '../store/store.ts';
 import type { TranscriptRow } from '../store/types.ts';
 import { failureKind } from './auth.ts';
+import { BEHIND_BYTES } from './protocol.ts';
 import type { ChatFeedMessage, ChatRefPayload } from './protocol.ts';
 
 /** A page of messages is cut into messages of about this many bytes of JSON. */
@@ -73,6 +74,10 @@ interface Watched {
 
 const keyOf = (ref: ChatRefPayload): string => `${ref.session}/${ref.agent ?? ''}`;
 
+const sizeOf = (message: ChatMessage): number => Buffer.byteLength(JSON.stringify(message));
+const bytesOf = (messages: readonly ChatMessage[]): number =>
+  messages.reduce((sum, message) => sum + sizeOf(message), 0);
+
 /** The messages in frames of about FRAME_BYTES; the first is the reset when `reset`. */
 function framesOf(
   ref: ChatRefPayload,
@@ -84,7 +89,7 @@ function framesOf(
   let group: ChatMessage[] = [];
   let bytes = 0;
   for (const message of messages) {
-    const size = Buffer.byteLength(JSON.stringify(message));
+    const size = sizeOf(message);
     if (group.length > 0 && bytes + size > FRAME_BYTES) {
       groups.push(group);
       group = [];
@@ -166,12 +171,17 @@ export function createChats(deps: ChatsDeps): Chats {
 
   const push = (w: Watched, page: ChatPage, sent: Sent): void => {
     const { state } = w;
-    const reset = sent.lost || sent.epoch !== state.epoch;
+    let reset =
+      sent.lost || sent.epoch !== state.epoch || (sent.version === 0 && state.version > 0);
     if (!reset && sent.version === state.version) return;
-    const messages = reset ? [...state.order] : versionsAfter(state, sent.version);
+    let messages = reset ? [...state.order] : versionsAfter(state, sent.version);
     if (!reset && messages.length === 0) {
       sent.version = state.version;
       return;
+    }
+    if (!reset && bytesOf(messages) > BEHIND_BYTES) {
+      reset = true;
+      messages = [...state.order];
     }
     if (page.chat(framesOf(w.ref, state, messages, reset))) {
       sent.epoch = state.epoch;

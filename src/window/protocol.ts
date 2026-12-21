@@ -316,6 +316,9 @@ export interface ChatRefPayload {
   session: string;
   agent: string | null;
 }
+/** S2 8.2.8: above this many queued bytes (a snap's own not counted) a page gets no output and
+ *  no list until its socket has drained. */
+export const BEHIND_BYTES = 1024 * 1024;
 /** The most chats a page watches: its main chat and seven threads. */
 export const MAX_CHATS = 8;
 /** S2 8.2.9: the chats the page shows now (this list replaces the last); empty stops the feed. */
