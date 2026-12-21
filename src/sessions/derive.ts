@@ -445,7 +445,7 @@ function compareLinks(a: LinkRow, b: LinkRow): number {
 }
 
 /** Negative when `a` is the transcript to use: one that is not missing, then the newest, then the smaller path. */
-function compareTranscripts(a: TranscriptRow, b: TranscriptRow): number {
+export function compareTranscripts(a: TranscriptRow, b: TranscriptRow): number {
   return (
     Number(a.missingSinceNs !== null) - Number(b.missingSinceNs !== null) ||
     compareNs(b.mtimeNs, a.mtimeNs) ||

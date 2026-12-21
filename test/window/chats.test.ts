@@ -442,6 +442,38 @@ test('a path that is gone is looked up again, and a newer transcript is followed
   assert.ok(texts(page.take()).includes('beta two'));
 });
 
+test('a newer transcript beside the old one is followed at once, under a new epoch', (t) => {
+  const r = rig(t);
+  const newer = join(dirname(r.path), 'newer.jsonl');
+  r.table.push(row(S1, r.path));
+  r.write(rows(prompt('alpha one'), prompt('beta two')));
+  const page = viewer();
+  r.chats.watch(page, [MAIN]);
+  page.take();
+  writeFileSync(newer, rows(prompt('gamma')));
+  r.table.push({ ...row(S1, newer), mtimeNs: 2n });
+  r.chats.tick();
+  const [frame, ...more] = page.take();
+  assert.equal(more.length, 0);
+  assert.equal(frame?.reset, true);
+  assert.equal(frame?.epoch, 2);
+  assert.deepEqual(texts([frame as ChatFeedMessage]), ['gamma']);
+  r.chats.tick();
+  assert.equal(page.take().length, 0);
+});
+
+test('of two transcripts with the same time the chat takes the one the list takes: the smaller path', (t) => {
+  const r = rig(t);
+  const a = join(dirname(r.path), 'a.jsonl');
+  const b = join(dirname(r.path), 'b.jsonl');
+  writeFileSync(a, rows(prompt('from a')));
+  writeFileSync(b, rows(prompt('from b')));
+  r.table.push(row(S1, b), row(S1, a));
+  const page = viewer();
+  r.chats.watch(page, [MAIN]);
+  assert.deepEqual(texts(page.take()), ['from a']);
+});
+
 test('the transcripts table is listed once in a tick, whatever the number of chats', (t) => {
   const r = rig(t);
   let listed = 0;

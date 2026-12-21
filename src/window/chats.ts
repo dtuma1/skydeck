@@ -21,6 +21,7 @@ import type { ChatState } from '../claude/chat.ts';
 import { isAgentId } from '../claude/chat-types.ts';
 import type { ChatMessage } from '../claude/chat-types.ts';
 import type { Files } from '../platform/types.ts';
+import { compareTranscripts } from '../sessions/derive.ts';
 import type { Store } from '../store/store.ts';
 import type { TranscriptRow } from '../store/types.ts';
 import { failureKind } from './auth.ts';
@@ -130,30 +131,30 @@ export function createChats(deps: ChatsDeps): Chats {
 
   const mainPath = (session: string): string | null => {
     const rows = listed();
-    let best: { path: string; mtimeNs: bigint } | null = null;
+    let best: TranscriptRow | null = null;
     for (const row of rows) {
       if (row.sessionId !== session || row.missingSinceNs !== null) continue;
-      if (best === null || row.mtimeNs > best.mtimeNs) best = row;
+      if (best === null || compareTranscripts(row, best) < 0) best = row;
     }
     return best?.path ?? null;
   };
 
   const pathOf = (w: Watched): string | null => {
-    if (w.path !== null) return w.path;
     const main = mainPath(w.ref.session);
     if (main === null) return null;
-    w.path =
-      w.ref.agent === null
-        ? main
-        : join(dirname(main), w.ref.session, 'subagents', `agent-${w.ref.agent}.jsonl`);
-    return w.path;
+    return w.ref.agent === null
+      ? main
+      : join(dirname(main), w.ref.session, 'subagents', `agent-${w.ref.agent}.jsonl`);
   };
 
   const read = (w: Watched): void => {
     try {
-      if (w.path !== null && files.lstat(w.path)?.kind !== 'file') w.path = null;
       const path = pathOf(w);
       if (path === null) return;
+      if (path !== w.path) {
+        if (w.path !== null) w.state = newChat(w.state.epoch + 1);
+        w.path = path;
+      }
       w.state = readChat(files, path, w.state, w.ref.agent !== null) ?? w.state;
       w.failing = null;
     } catch (error) {
