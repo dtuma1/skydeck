@@ -2457,6 +2457,17 @@ function welcomed(welcome, change, lostSince) {
   chat.resync();
 }
 
+/**
+ * S2 12.12: the icon link names the favicon of the server's list, so that the window's icon follows
+ * `window.icon` at once.
+ * @param {ListMessage} message
+ */
+function followIcon(message) {
+  const link = document.querySelector('link[rel~="icon"]');
+  if (message.favicon === undefined || link === null) return;
+  if (link.getAttribute('href') !== message.favicon) link.setAttribute('href', message.favicon);
+}
+
 /** @param {ServerMessage} message */
 function received(message) {
   switch (message.t) {
@@ -2495,6 +2506,7 @@ function received(message) {
       // Stage C: before the render, whose keepKeyboard gives the zone the keyboard when a control
       // of the banner that had it went away (a restore began: Restore is gone).
       banner.render(message.banner ?? null);
+      followIcon(message);
       favouritesListener?.(favouritesOf(message)); // F15: the open form's chips (S2 12.6)
       shellsGone(message); // issue #199: a shell gone from the list leaves the page
       const toShell = shellListed(message); // issue #199: before the render, which draws it

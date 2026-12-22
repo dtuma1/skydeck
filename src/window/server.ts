@@ -1031,6 +1031,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         // is put into deck.config, and its `changed()` sends every page its next list).
         copyOnSelect: deck.config.window.copyOnSelect,
         newDir: deck.config.window.newDir,
+        favicon: assets.favicon(deck.config.window.icon),
         terminals: message.terminals.map((term) => ({ ...term, ownsSize: false })),
         // Issue #199: the sessions' shells, never rows or terminals of the list.
         shells: created.shells().map((shell) => ({
@@ -1200,6 +1201,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
           request: httpHandler(
             assets,
             () => boundPort,
+            () => deck.config.window.icon,
             hookToken === null
               ? {}
               : {

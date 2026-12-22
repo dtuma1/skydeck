@@ -8,9 +8,11 @@ import { test } from 'node:test';
 
 import { sleep } from '../test/helpers/keeper.ts';
 import { browser } from './helpers/browser.ts';
-import { buildOf, launched } from './helpers/shell.ts';
+import { buildOf, connection, launched } from './helpers/shell.ts';
+import { until } from './helpers/terminal.ts';
 
 const ICO = readFileSync(new URL('../web/icons/favicon.ico', import.meta.url));
+const EMBER_ICO = readFileSync(new URL('../web/icons/ember/favicon.ico', import.meta.url));
 
 /** What the page's own fetch of `href` gives: its status, its type and its body (bytes). */
 interface Fetched {
@@ -93,6 +95,98 @@ test("the page's icon", async (t) => {
 
       // Whatever Chromium asks for by itself meanwhile is answered too (no CSP refusal, no 404).
       await sleep(500);
+      assert.deepEqual(l.problems, [], 'the page reports no problem');
+    },
+  );
+
+  await t.test(
+    "Settings, Appearance, Icon (window.icon, S2 12.12): Ember is saved to config.json and the icon link names Ember's favicon at once; after a reload the page's own HTML names it, the link never names another, and the manifest and /favicon.ico are Ember's; Blue again names the blue one",
+    async (t) => {
+      const l = await launched(t, chromium);
+      const { page } = l;
+      const build = await buildOf(page);
+      const blue = `/assets/${build}/web/icons/favicon.ico`;
+      const ember = `/assets/${build}/web/icons/ember/favicon.ico`;
+      const linkHref = (): Promise<string | null> =>
+        page.evaluate(
+          () => document.querySelector('link[rel~="icon"]')?.getAttribute('href') ?? null,
+        );
+      const iconOf = (): unknown =>
+        (
+          JSON.parse(readFileSync(l.d.deck.places.configPath, 'utf8')) as {
+            window?: { icon?: unknown };
+          }
+        ).window?.icon;
+      const control = page.locator('#settings .short-setting[data-key="window.icon"] select');
+
+      assert.equal(await linkHref(), blue);
+      await page.locator('#settings-button').click();
+      await until(async () => (await control.inputValue()) === 'blue', 'the Icon field shows Blue');
+      assert.deepEqual(
+        await control
+          .locator('option')
+          .evaluateAll((options) =>
+            options.map((option) => [(option as HTMLOptionElement).value, option.textContent]),
+          ),
+        [
+          ['blue', 'Blue'],
+          ['ember', 'Ember'],
+        ],
+      );
+      await control.selectOption('ember');
+      await until(async () => (await linkHref()) === ember, 'the icon link names Ember at once');
+      await until(async () => iconOf() === 'ember', 'config.json holds window.icon ember');
+
+      await page.addInitScript(() => {
+        const seen: string[] = [];
+        (globalThis as unknown as { iconHrefs: string[] }).iconHrefs = seen;
+        new MutationObserver(() => {
+          const href = document.querySelector('link[rel~="icon"]')?.getAttribute('href');
+          if (href != null && seen.at(-1) !== href) seen.push(href);
+        }).observe(document, {
+          subtree: true,
+          childList: true,
+          attributes: true,
+          attributeFilter: ['href'],
+        });
+      });
+      await page.reload();
+      await connection(page, 'open');
+      await sleep(300);
+      assert.deepEqual(
+        await page.evaluate(() => (globalThis as unknown as { iconHrefs: string[] }).iconHrefs),
+        [ember],
+        'from the reload on the link names Ember only',
+      );
+      const html = await page.evaluate(async () => (await fetch('/')).text());
+      assert.ok(html.includes(`href="${ember}"`), "the page's HTML names Ember's favicon");
+      assert.ok(!html.includes(`href="${blue}"`), "the page's HTML does not name the blue one");
+
+      const cdp = await page.context().newCDPSession(page);
+      const manifest = await cdp.send('Page.getAppManifest');
+      await cdp.detach();
+      assert.deepEqual(manifest.errors, []);
+      const icons = (JSON.parse(manifest.data ?? '') as { icons: { src: string }[] }).icons;
+      assert.equal(icons.length, 7);
+      for (const { src } of icons) {
+        assert.ok(src.startsWith(`/assets/${build}/web/icons/ember/`), src);
+      }
+      const favicon = await page.evaluate(async () => [
+        ...new Uint8Array(await (await fetch('/favicon.ico')).arrayBuffer()),
+      ]);
+      assert.deepEqual(Buffer.from(favicon), EMBER_ICO);
+
+      await page.locator('#settings-button').click();
+      await until(
+        async () => (await control.inputValue()) === 'ember',
+        'the Icon field shows Ember',
+      );
+      await control.selectOption('blue');
+      await until(
+        async () => (await linkHref()) === blue,
+        'the icon link names the blue one again',
+      );
+      await until(async () => iconOf() === 'blue', 'config.json holds window.icon blue');
       assert.deepEqual(l.problems, [], 'the page reports no problem');
     },
   );

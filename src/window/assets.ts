@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname } from 'node:path';
 
+import type { WindowIcon } from '../platform/config.ts';
 import { SkydeckError } from '../platform/errors.ts';
 import type { Files } from '../platform/types.ts';
 import { readBuild } from './build.ts';
@@ -17,9 +18,12 @@ export interface Assets {
   /**
    * By the path of a request without its query: '/' (index.html with the build put in),
    * '/manifest.webmanifest' (the manifest with the build put in), '/favicon.ico' or
-   * '/assets/<build>/<path in the checkout>'. null when the path is not on the list.
+   * '/assets/<build>/<path in the checkout>'. The first three name `icon`'s files (S2 12.12).
+   * null when the path is not on the list.
    */
-  get(path: string): { body: Uint8Array; type: string } | null;
+  get(path: string, icon: WindowIcon): { body: Uint8Array; type: string } | null;
+  /** The versioned path of `icon`'s favicon.ico, as index.html names it for that icon. */
+  favicon(icon: WindowIcon): string;
 }
 
 const KEEPER = 'bin/skydeck-keeper';
@@ -27,7 +31,12 @@ const INDEX = 'web/index.html';
 /** The page's web app manifest and icon (S2 12.12), served at the paths S2 8.2.1 gives them. Not
  *  to be confused with vendor/MANIFEST.json, the list of the vendored files. */
 const PAGE_MANIFEST = 'web/manifest.webmanifest';
-const FAVICON = 'web/icons/favicon.ico';
+/** S2 12.12: each icon's folder, the same files in each; the blue one's is index.html's and the
+ *  manifest's own. */
+export const ICON_DIRS: Readonly<Record<WindowIcon, string>> = {
+  blue: 'web/icons/',
+  ember: 'web/icons/ember/',
+};
 /** The contract with web/index.html (task 26) and the page's manifest: every occurrence becomes
  *  `/assets/<build>/`. */
 const PLACEHOLDER = '/assets/__VERSION__/';
@@ -60,19 +69,25 @@ function refuse(reason: string): never {
   throw new SkydeckError(`skydeck cannot serve this checkout: ${reason}`);
 }
 
-/** index.html (or the page's manifest) with the build put in: done on the bytes, which keep every
- *  other byte as it was. */
-function withBuild(file: Uint8Array, build: string): Uint8Array {
+/** index.html (or the page's manifest) with `icon`'s folder and the build put in: done on the
+ *  bytes, which keep every other byte as it was. */
+function withBuild(file: Uint8Array, build: string, icon: WindowIcon): Uint8Array {
   const latin1 = Buffer.from(file).toString('latin1'); // one character per byte, both ways
-  return Buffer.from(latin1.replaceAll(PLACEHOLDER, `/assets/${build}/`), 'latin1');
+  return Buffer.from(
+    latin1
+      .replaceAll(`${PLACEHOLDER}${ICON_DIRS.blue}`, `${PLACEHOLDER}${ICON_DIRS[icon]}`)
+      .replaceAll(PLACEHOLDER, `/assets/${build}/`),
+    'latin1',
+  );
 }
 
 /**
  * Reads web/** (but web/tsconfig.json; web/index.html is served as '/' only, and the page's
  * manifest web/manifest.webmanifest as '/manifest.webmanifest' only, each with the build put in),
  * the vendored files of vendor/MANIFEST.json that the page loads (`vendor/xterm/**` .mjs and
- * .css) and bin/skydeck-keeper; web/icons/favicon.ico is also served as '/favicon.ico' (S2 8.2.1,
- * 12.12). Refuses (Error) when verifyVendored
+ * .css) and bin/skydeck-keeper; each icon's favicon.ico is also served as '/favicon.ico' (S2
+ * 8.2.1, 12.12), and '/', '/manifest.webmanifest' and '/favicon.ico' are kept for each icon,
+ * naming that icon's folder of ICON_DIRS. Refuses (Error) when verifyVendored
  * reports a problem. A missing or empty web/ is no error (task 23's tests run before task 26
  * creates it): then `GET /` is 404, as are the page manifest's and the icon's paths for a checkout
  * without them.
@@ -117,21 +132,35 @@ export function loadAssets(files: Files, appRoot: string): Assets {
     served.set(prefix + entry.path, { body, type: typeOf(entry.path) });
   }
   const index = read.get(INDEX);
-  if (index !== undefined) {
-    served.set('/', { body: withBuild(index, build), type: HTML });
-  }
   const pageManifest = read.get(PAGE_MANIFEST);
-  if (pageManifest !== undefined) {
-    served.set('/manifest.webmanifest', {
-      body: withBuild(pageManifest, build),
-      type: typeOf(PAGE_MANIFEST),
-    });
-  }
-  const favicon = read.get(FAVICON);
-  if (favicon !== undefined) {
-    served.set('/favicon.ico', { body: favicon, type: typeOf(FAVICON) });
-  }
-  return { build, keeperCode, get: (path) => served.get(path) ?? null };
+  const ofIcon = (icon: WindowIcon): Map<string, { body: Uint8Array; type: string }> => {
+    const own = new Map<string, { body: Uint8Array; type: string }>();
+    if (index !== undefined) {
+      own.set('/', { body: withBuild(index, build, icon), type: HTML });
+    }
+    if (pageManifest !== undefined) {
+      own.set('/manifest.webmanifest', {
+        body: withBuild(pageManifest, build, icon),
+        type: typeOf(PAGE_MANIFEST),
+      });
+    }
+    const faviconPath = `${ICON_DIRS[icon]}favicon.ico`;
+    const favicon = read.get(faviconPath);
+    if (favicon !== undefined) {
+      own.set('/favicon.ico', { body: favicon, type: typeOf(faviconPath) });
+    }
+    return own;
+  };
+  const byIcon: Readonly<Record<WindowIcon, Map<string, { body: Uint8Array; type: string }>>> = {
+    blue: ofIcon('blue'),
+    ember: ofIcon('ember'),
+  };
+  return {
+    build,
+    keeperCode,
+    get: (path, icon) => byIcon[icon].get(path) ?? served.get(path) ?? null,
+    favicon: (icon) => `/assets/${build}/${ICON_DIRS[icon]}favicon.ico`,
+  };
 }
 
 /** The headers every answer carries (the policy with the port, nosniff, DENY, no-referrer). */
@@ -162,7 +191,8 @@ export function hostOk(host: string | undefined, port: number): boolean {
 /**
  * The HTTP request handler of S2 8.2.1 for `port`: Host check, the fixed routes, headers.
  * `port()` is the bound port, read at each request: with port 0 it is known only after
- * listenHttp has resolved (tasks 20, 23 pass a function that returns it then).
+ * listenHttp has resolved (tasks 20, 23 pass a function that returns it then). `icon()` is
+ * `window.icon` as the running server uses it, read at each request (S2 12.12).
  *
  * In this order: a wrong Host → 421; OPTIONS → 403; any other method but GET → 405 with
  * `Allow: GET` (HEAD included: the one listener other pages can reach answers as few requests as
@@ -174,6 +204,7 @@ export function hostOk(host: string | undefined, port: number): boolean {
 export function httpHandler(
   assets: Assets,
   port: () => number,
+  icon: () => WindowIcon,
   routes: Readonly<Record<string, (req: IncomingMessage, res: ServerResponse) => void>> = {},
 ): (req: IncomingMessage, res: ServerResponse) => void {
   return (req, res) => {
@@ -218,7 +249,7 @@ export function httpHandler(
       refusal(405, 'method not allowed', { Allow: 'GET' });
       return;
     }
-    const asset = assets.get(path);
+    const asset = assets.get(path, icon());
     if (asset === null) {
       refusal(404, 'not found');
       return;

@@ -690,6 +690,10 @@ export interface ListMessage {
   /** S2 12.6: `window.newDir` as the running server uses it, the directory the new form always
    *  starts with; null or absent: none set. */
   newDir?: string | null;
+  /** S2 12.12: the versioned path of the favicon of `window.icon` as the running server uses it,
+   *  which the page's icon link names; absent (a scripted list of the test helpers): the page
+   *  keeps its link as it is. */
+  favicon?: string;
   /** E13: the row of the session view.selected names, as the sections would carry it (its
    *  `stack` null), also when they leave it out; null when the view selects none or a session
    *  the view model does not list even with done ones shown. The page uses it only when its id

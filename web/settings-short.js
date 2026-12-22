@@ -51,6 +51,13 @@ export const SHORT = [
         hint: 'Claude Code follows it only with /theme set to Auto.',
       },
       { local: 'palette', label: 'Colour theme', hint: 'Light and dark each keep their own.' },
+      {
+        key: 'window.icon',
+        label: 'Icon',
+        hint: null,
+        control: 'choice',
+        words: { blue: 'Blue', ember: 'Ember' },
+      },
     ],
   },
   {

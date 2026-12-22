@@ -1,11 +1,12 @@
 // `node scripts/icons.ts` (S2 12.12; plan E14, task 94, and the follow-ups since): draws the
 // picture scripts/icons/skydeck-source.png into the PNG files of web/icons/ and the images of
-// web/icons/favicon.ico with the pinned Playwright's Chromium. Run it by hand after changing the
-// picture or the numbers below, and commit what it wrote: there is no build step, and no test and
-// no CI step runs it (test/window/icons.test.ts holds its output, and draws every file again from
-// the picture in Node to see that the files are the picture's).
+// web/icons/favicon.ico with the pinned Playwright's Chromium, and the same drawing in orange,
+// skydeck-source-ember.png, into web/icons/ember/ (PICTURES; the window's `window.icon`). Run it
+// by hand after changing a picture or the numbers below, and commit what it wrote: there is no
+// build step, and no test and no CI step runs it (test/window/icons.test.ts holds its output, and
+// draws every file again from the picture in Node to see that the files are the picture's).
 //
-// The picture. One, 1076 x 903 pixels, on a transparent background: a cloud drawn as a line, with
+// The picture. 1076 x 903 pixels, on a transparent background: a cloud drawn as a line, with
 // a terminal box in front of it and a white `>_` in the box, in a blue-to-violet gradient. It is
 // kept clean: one solid piece (alpha 32 or more) and its soft edge (fainter pixels within 2
 // pixels of it), nothing else; faint pixels scattered over the transparent parts would put a haze
@@ -59,9 +60,15 @@ import { fileURLToPath } from 'node:url';
 
 import type { Browser, Page } from 'playwright';
 
-/** The picture, relative to the checkout; not under web/ (it is not served and not part of the
- *  build). */
-export const SOURCE = 'scripts/icons/skydeck-source.png';
+import type { WindowIcon } from '../src/platform/config.ts';
+import { ICON_DIRS } from '../src/window/assets.ts';
+
+/** Each picture, relative to the checkout, and the icon it is (its files go to that icon's folder
+ *  of ICON_DIRS); not under web/ (it is not served and not part of the build). */
+export const PICTURES: ReadonlyArray<{ icon: WindowIcon; source: string }> = [
+  { icon: 'blue', source: 'scripts/icons/skydeck-source.png' },
+  { icon: 'ember', source: 'scripts/icons/skydeck-source-ember.png' },
+];
 /** The sizes drawn on a transparent background, as PNG files. */
 export const SIZES = [16, 32, 48, 192, 512];
 /** The sizes of favicon.ico's images: every size the taskbar and the title bar show at a scaling
@@ -448,13 +455,6 @@ const nameOf = (size: number): string =>
 
 async function main(): Promise<void> {
   const checkout = fileURLToPath(new URL('../', import.meta.url));
-  const icons = join(checkout, 'web/icons/');
-  mkdirSync(icons, { recursive: true });
-  const picture = readFileSync(join(checkout, SOURCE));
-  // The picture's size, from its IHDR (the first chunk, at byte 8: its width at 16, its height at
-  // 20); Chromium decodes the rest.
-  const longer = Math.max(picture.readUInt32BE(16), picture.readUInt32BE(20));
-
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'skydeck-icons-')));
   try {
     const home = join(root, 'home');
@@ -492,38 +492,49 @@ async function main(): Promise<void> {
       await page.goto(url);
 
       // Everything is drawn first and written last, so that a run that stops writes nothing.
-      const transparent = [...new Set([...SIZES, ...IN_ICO])].sort((a, b) => a - b);
-      const jobs: Job[] = [
-        ...transparent.map((size) => ({
-          name: nameOf(size),
-          size,
-          scale: 1 - 2 * MARGIN,
-          onBackground: false,
-          ...bolderBy(size, longer),
-        })),
-        ...MASKABLE.map((size) => ({
-          name: `icon-${size}-maskable.png`,
-          size,
-          scale: MASKABLE_SCALE,
-          onBackground: true,
-          line: 0,
-          sign: 0,
-        })),
-      ];
-      const drawn = await drawAll(page, picture, jobs);
-      const images = IN_ICO.map((size) => {
-        const png = drawn.get(nameOf(size));
-        if (png === undefined) {
-          throw new Error(`favicon.ico needs the drawing of ${size} pixels`);
-        }
-        return { size, png };
-      });
-      const written = new Map([...drawn].filter(([name]) => name.endsWith('.png')));
-      written.set('favicon.ico', ico(images));
-      for (const [name, bytes] of written) {
-        writeFileSync(join(icons, name), bytes);
+      const outputs: Array<{ icons: string; written: Map<string, Buffer> }> = [];
+      for (const { icon, source } of PICTURES) {
+        const picture = readFileSync(join(checkout, source));
+        // The picture's size, from its IHDR (the first chunk, at byte 8: its width at 16, its
+        // height at 20); Chromium decodes the rest.
+        const longer = Math.max(picture.readUInt32BE(16), picture.readUInt32BE(20));
+        const transparent = [...new Set([...SIZES, ...IN_ICO])].sort((a, b) => a - b);
+        const jobs: Job[] = [
+          ...transparent.map((size) => ({
+            name: nameOf(size),
+            size,
+            scale: 1 - 2 * MARGIN,
+            onBackground: false,
+            ...bolderBy(size, longer),
+          })),
+          ...MASKABLE.map((size) => ({
+            name: `icon-${size}-maskable.png`,
+            size,
+            scale: MASKABLE_SCALE,
+            onBackground: true,
+            line: 0,
+            sign: 0,
+          })),
+        ];
+        const drawn = await drawAll(page, picture, jobs);
+        const images = IN_ICO.map((size) => {
+          const png = drawn.get(nameOf(size));
+          if (png === undefined) {
+            throw new Error(`favicon.ico needs the drawing of ${size} pixels`);
+          }
+          return { size, png };
+        });
+        const written = new Map([...drawn].filter(([name]) => name.endsWith('.png')));
+        written.set('favicon.ico', ico(images));
+        outputs.push({ icons: join(checkout, ICON_DIRS[icon]), written });
       }
-      console.log(`icons: wrote ${[...written.keys()].join(', ')} to ${icons}`);
+      for (const { icons, written } of outputs) {
+        mkdirSync(icons, { recursive: true });
+        for (const [name, bytes] of written) {
+          writeFileSync(join(icons, name), bytes);
+        }
+        console.log(`icons: wrote ${[...written.keys()].join(', ')} to ${icons}`);
+      }
     } finally {
       await browser.close();
     }

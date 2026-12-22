@@ -1,6 +1,6 @@
 // Follow-up F39's short settings screen (web/settings-short.js), held against the server's table
-// (src/window/settings.ts): its four groups and twelve controls in order (the fourth group,
-// Updates, is F38's; issue #184's Copy on select, the shell startup file hint and issue #236's
+// (src/window/settings.ts): its four groups and thirteen controls in order (the fourth group,
+// Updates, is F38's; the window's Icon in Appearance; issue #184's Copy on select, the shell startup file hint and issue #236's
 // Tell sessions about skydeck doctor and New sessions start in in The window;
 // Web addresses in replies in Links), under plain labels; every
 // key it names is a changeable one of the server's table, a choice's words name exactly the values
@@ -17,11 +17,11 @@ import { advancedText } from '../../web/settings-text.js';
 
 const isKey = (key: string): key is SettingKey => Object.hasOwn(SETTINGS, key);
 
-test('four groups, twelve controls, in this order, under plain labels', () => {
+test('four groups, thirteen controls, in this order, under plain labels', () => {
   assert.deepEqual(
     SHORT.map((group) => [group.title, group.entries.map((entry) => entry.label)]),
     [
-      ['Appearance', ['Mode', 'Colour theme']],
+      ['Appearance', ['Mode', 'Colour theme', 'Icon']],
       ['Links', ['Open links in', 'Web addresses in replies', 'Ticket address']],
       [
         'The window',
@@ -44,6 +44,7 @@ test('four groups, twelve controls, in this order, under plain labels', () => {
     [
       'mode',
       'palette',
+      'window.icon',
       'window.links',
       'window.webAddresses',
       'ticketUrl',
@@ -136,6 +137,7 @@ test('every key is a changeable one of the server’s table, named once, its con
   assert.deepEqual(
     keys.map((entry) => [entry.key, entry.control]),
     [
+      ['window.icon', 'choice'],
       ['window.links', 'choice'],
       ['window.webAddresses', 'choice'],
       ['ticketUrl', 'text'],
@@ -180,6 +182,12 @@ test('every key is a changeable one of the server’s table, named once, its con
   assert.deepEqual(Object.entries(webAddresses.words), [
     ['links', 'As links'],
     ['text', 'As plain text'],
+  ]);
+  const icon = keys.find((entry) => entry.key === 'window.icon');
+  assert.ok(icon?.control === 'choice');
+  assert.deepEqual(Object.entries(icon.words), [
+    ['blue', 'Blue'],
+    ['ember', 'Ember'],
   ]);
 });
 

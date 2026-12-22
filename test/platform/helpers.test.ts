@@ -1234,6 +1234,7 @@ describe('writeWindowConfig (A32)', () => {
       envHint: 'on',
       sessionHint: 'on',
       newDir: null,
+      icon: 'blue',
     });
   });
 
@@ -1256,6 +1257,7 @@ describe('writeWindowConfig (A32)', () => {
       envHint: 'on',
       sessionHint: 'on',
       newDir: null,
+      icon: 'blue',
     });
     assert.ok(edgeStub.startsWith(`${s.root}/`), edgeStub);
     assert.ok(!/\.exe$/i.test(edgeStub) && !edgeStub.startsWith('/mnt/'), edgeStub);
@@ -1286,6 +1288,7 @@ describe('writeWindowConfig (A32)', () => {
       envHint: 'on',
       sessionHint: 'on',
       newDir: null,
+      icon: 'blue',
     });
   });
 

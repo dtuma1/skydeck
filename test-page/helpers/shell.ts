@@ -344,11 +344,15 @@ export async function standinServer(
     }
   }
   const assets = loadAssets(platform.files, appRoot);
-  const index = assets.get('/');
+  const index = assets.get('/', 'blue');
   assert.ok(index !== null, 'web/index.html is served');
   const page = Buffer.from(index.body).toString('utf8');
   let bound = 0;
-  const files = httpHandler(assets, () => bound);
+  const files = httpHandler(
+    assets,
+    () => bound,
+    () => 'blue',
+  );
   const wss = new WebSocketServer({ noServer: true });
   const connections: StandinConnection[] = [];
   let upgrades = 0;
