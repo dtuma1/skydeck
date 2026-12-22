@@ -41,7 +41,11 @@ section first.
    leaves it: it is the user's setting in Claude Code, and skydeck cannot tell who set it.
 3. **A broken skydeck never disturbs a session.** The hook always exits 0, is fast and prints
    nothing, but for one constant line of context at the start of a session in a skydeck window
-   terminal (5.1). It does not depend on Node.js or on the database.
+   terminal (5.1). It does not depend on Node.js or on the database. (In the fork, a session the
+   window launches also gets a separate `http` PermissionRequest hook through `--settings`, which
+   Claude Code calls directly and which the window's server holds until the user answers in the
+   chat; `bin/skydeck-hook` is not part of it and still never waits. A server that is gone or
+   does not answer leaves Claude Code its own dialog: design-step-2.md 8.2.10.)
 4. **No conversation content.** skydeck stores no prompt text and no assistant output — not in the
    database, not in logs, not in test fixtures. The one exception is the spool: a prompt passed on
    the command line is part of the recorded launch command and can sit in a private spool file
@@ -51,7 +55,9 @@ section first.
    name is kept so that a resume can say it was not passed on.
    The fork's chat composer types a prompt into a terminal; its text exists only in memory (the
    page's box and drafts, the server for the moment of the send) and is never written to a file,
-   the store, a log, `localStorage` or a fixture.
+   the store, a log, `localStorage` or a fixture. So does what a held permission request or
+   question of the fork's answer panel holds (its tool input, its questions, the answer): the
+   server's memory while the request is held, and the page's.
 5. **Resume by id, with the session's own launch command.** Never by name (names are not unique).
    skydeck never adds a permission flag that the session was not started with.
 6. **Nothing is destroyed or moved automatically.** "Done" only hides; "Parked" only sets a

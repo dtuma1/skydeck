@@ -240,6 +240,10 @@ machine), the explanation says `(a new file):` instead, no backup is made, and t
 that file again, as long as nobody changed it since: `removed /home/you/.claude/settings.json: there
 was none before skydeck install`.
 
+Install adds no other hook. The answer panel of the window's chat uses a permission hook that the
+window gives each session it starts or resumes, through `--settings`, and never writes to Claude
+Code's settings file. A session started outside the window does not have it.
+
 When Claude Code already has sessions with old transcripts, install asks one more question,
 **once** (a later install never asks again, whatever you answered), in a section that says what
 "done" does (on stderr; a yes adds `marked  3 sessions as done (skydeck ls --all shows them)`):

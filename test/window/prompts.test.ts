@@ -1,5 +1,3 @@
-// The held prompts of the answer panel (fork plan unit 4, S2 8.2.10): a request is held until the
-// page answers it, and released with {} for every other end. Every text is synthetic.
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
