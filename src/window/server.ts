@@ -1068,7 +1068,14 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       openOrder: () => openOrder.ids(),
     });
     // The fork's chat feed (S2 8.2.9): the pages' watched chats, read on the tick.
-    const chats = createChats({ files: fs, store: deck.store, log: quietLog });
+    const chats = createChats({
+      files: fs,
+      store: deck.store,
+      log: quietLog,
+      unwatched: (session) => {
+        prompts.unwatched(session);
+      },
+    });
     const pages = createPages({
       platform,
       port: () => boundPort,
@@ -1196,7 +1203,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
                     port: () => boundPort,
                     token: hookToken,
                     prompts,
-                    running: runsInWindow,
+                    answerable: (session) => runsInWindow(session) && chats.watching(session),
                     log: quietLog,
                   }),
                 },

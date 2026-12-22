@@ -208,7 +208,7 @@ interface Route {
 
 async function route(
   t: TestContext,
-  running = (session: string) => session === S1,
+  answerable: (session: string) => boolean = (session) => session === S1,
 ): Promise<Route> {
   const clock = fakeClock(T0);
   const logs: string[] = [];
@@ -229,7 +229,7 @@ async function route(
     port: () => port,
     token: TOKEN,
     prompts: watched,
-    running,
+    answerable,
     log: () => {},
   });
   const server = createServer((req: IncomingMessage, res: ServerResponse) => handle(req, res));
@@ -384,11 +384,17 @@ describe('POST /hook/permission', () => {
     assert.deepEqual(r.held, []);
   });
 
-  test('a session no terminal of the window runs is answered {} at once', async (t) => {
-    const r = await route(t);
-    const got = await post(r.port, { body: hookBody({ session_id: S2 }) }).status;
-    assert.deepEqual([got.status, got.body], [200, '{}']);
+  test('a session the window cannot answer (no terminal, or no page shows its chat) is answered {} at once', async (t) => {
+    let shown = false;
+    const r = await route(t, (session) => session === S1 && shown);
+    for (const session of [S1, S2]) {
+      const got = await post(r.port, { body: hookBody({ session_id: session }) }).status;
+      assert.deepEqual([got.status, got.body], [200, '{}'], session);
+    }
     assert.deepEqual(r.held, []);
+    shown = true;
+    post(r.port, { body: hookBody() });
+    await until(() => r.prompts.current(S1) !== null, 'held once its chat is shown');
   });
 
   test('Claude closing the request cancels it', async (t) => {

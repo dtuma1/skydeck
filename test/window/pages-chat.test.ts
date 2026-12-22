@@ -25,6 +25,7 @@ function recordingChats(): { chats: Chats; calls: Call[] } {
     gone: (page) => calls.push({ kind: 'gone', page }),
     tick: () => {},
     count: () => 0,
+    watching: () => false,
   };
   return { chats, calls };
 }

@@ -403,6 +403,19 @@ describe('the releases with {}', () => {
     assert.ok(r.logs.some((line) => line.endsWith('(terminal)')));
   });
 
+  test('no page shows the session’s chat any more: its requests go back to the terminal', () => {
+    const r = rig();
+    r.hold(BASH, 'main');
+    r.hold({ ...BASH, agent: 'sub1' }, 'sub');
+    r.hold({ ...BASH, session: S2 }, 'other');
+    r.prompts.unwatched(S1);
+    assert.deepEqual(r.replies.get('main'), [{}]);
+    assert.deepEqual(r.replies.get('sub'), [{}]);
+    assert.deepEqual(r.replies.get('other'), []);
+    assert.deepEqual(r.prompts.sessions(), [S2]);
+    assert.ok(r.logs.some((line) => line.endsWith('(unwatched)')));
+  });
+
   test('expired after 630 seconds, past Claude Code’s own 600', () => {
     const r = rig();
     r.hold(BASH);

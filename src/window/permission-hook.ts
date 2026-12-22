@@ -141,8 +141,8 @@ export interface HookRouteDeps {
   port(): number;
   token: string;
   prompts: Pick<Prompts, 'receive' | 'cancel'>;
-  /** A terminal of the window runs the session now. */
-  running(session: string): boolean;
+  /** A terminal of the window runs the session now, and a page shows its chat. */
+  answerable(session: string): boolean;
   log(line: string): void;
 }
 
@@ -185,8 +185,9 @@ function tokenOf(url: string): string | null {
 /**
  * `POST /hook/permission?token=<token>`, the Host already checked: another method → 405, an
  * `Origin` (a browser) or a wrong token → 403, a body above MAX_BODY → 413, a body that is not a
- * PermissionRequest of a session → 400. A session no terminal of the window runs is answered `{}`
- * at once; any other request is held by `prompts`, and Claude's closing it cancels it.
+ * PermissionRequest of a session → 400. A session no terminal of the window runs, or whose chat no
+ * page shows, is answered `{}` at once; any other request is held by `prompts`, and Claude's
+ * closing it cancels it.
  */
 export function hookRoute(
   deps: HookRouteDeps,
@@ -239,7 +240,7 @@ export function hookRoute(
       const reply = (decision: HookReply): void => {
         answer(res, port, 200, JSON.stringify(decision));
       };
-      if (!deps.running(input.session)) {
+      if (!deps.answerable(input.session)) {
         reply({});
         return;
       }

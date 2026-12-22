@@ -27,7 +27,14 @@ const SUMMARY_KEYS = ['command', 'file_path', 'path', 'pattern', 'url', 'query',
 
 /** Why a held request is no longer held. */
 export type ReleaseReason =
-  'answered' | 'newer' | 'terminal' | 'not-waiting' | 'expired' | 'stopping' | 'cancelled';
+  | 'answered'
+  | 'newer'
+  | 'terminal'
+  | 'not-waiting'
+  | 'unwatched'
+  | 'expired'
+  | 'stopping'
+  | 'cancelled';
 
 /** The reply that leaves the dialog to the terminal. */
 export const NO_DECISION = {};
@@ -86,6 +93,8 @@ export interface Prompts {
   answer(session: string, id: string, decision: AnswerDecision): AnswerOutcome;
   /** Releases what was answered in the terminal or no longer has its terminal. */
   look(of: (session: string) => SessionLook): void;
+  /** Releases the session's requests: no page shows its chat any more. */
+  unwatched(session: string): void;
   /** The oldest prompt the session holds, or null. */
   current(session: string): PromptPayload | null;
   /** The sessions that hold a prompt. */
@@ -356,6 +365,11 @@ export function createPrompts(deps: PromptsDeps, newId: () => string): Prompts {
         const since = one.waitingNs ?? one.openedNs;
         const wait = one.waitingNs === null ? UNSEEN_MS : GRACE_MS;
         if (nowNs - since > BigInt(wait) * 1_000_000n) release(one.id, 'not-waiting');
+      }
+    },
+    unwatched(session) {
+      for (const one of [...held.values()]) {
+        if (one.input.session === session) release(one.id, 'unwatched');
       }
     },
     current(session) {

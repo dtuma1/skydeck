@@ -78,6 +78,11 @@ test('a window launch gets the hook; a synthetic request is shown to the page an
   const refused = await hookPost(started.server.port, 'cd'.repeat(32), body);
   assert.equal(refused.status, 403);
 
+  const unshown = await hookPost(started.server.port, token, body);
+  assert.deepEqual([unshown.status, unshown.body], [200, '{}'], 'no page shows the chat');
+  page.send({ t: 'chat-watch', chats: [{ session: S1, agent: null }] });
+  await page.next('chat', 'the chat is watched', WAIT_MS);
+
   const answered = hookPost(started.server.port, token, body);
   const shown = await page.next('prompt', 'the prompt', WAIT_MS);
   assert.equal(shown.session, S1);
@@ -117,8 +122,17 @@ test('a window launch gets the hook; a synthetic request is shown to the page an
   const again = hookPost(started.server.port, token, body);
   const toLate = await late.next('prompt', 'the prompt to a page that connects later', WAIT_MS);
   assert.equal(toLate.prompt?.kind, 'permission');
+  page.send({ t: 'chat-watch', chats: [] });
+  assert.deepEqual(JSON.parse((await again).body), {}, 'released once no page shows the chat');
+  const left = await late.next('prompt', 'the prompt gone', WAIT_MS);
+  assert.deepEqual(left, { t: 'prompt', session: S1, prompt: null });
+
+  page.send({ t: 'chat-watch', chats: [{ session: S1, agent: null }] });
+  await page.next('chat', 'the chat is watched again', WAIT_MS);
+  const atStop = hookPost(started.server.port, token, body);
+  await late.next('prompt', 'held again', WAIT_MS);
   await started.server.stop('test');
-  assert.deepEqual(JSON.parse((await again).body), {});
+  assert.deepEqual(JSON.parse((await atStop).body), {});
 
   for (const file of [...filesUnder(d.s.root)].filter(
     (path) => !path.endsWith('permission-hook-token') && !path.endsWith('permission-hook.json'),
