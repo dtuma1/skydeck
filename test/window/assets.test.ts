@@ -9,8 +9,15 @@ import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import type { WindowIcon } from '../../src/platform/config.ts';
 import type { Files, Platform } from '../../src/platform/types.ts';
-import { httpHandler, hostOk, loadAssets, securityHeaders } from '../../src/window/assets.ts';
+import {
+  httpHandler,
+  hostOk,
+  ICON_DIRS,
+  loadAssets,
+  securityHeaders,
+} from '../../src/window/assets.ts';
 import type { Assets } from '../../src/window/assets.ts';
 import { computeBuild } from '../../src/window/build.ts';
 import { readManifest } from '../../src/window/vendor.ts';
@@ -169,7 +176,7 @@ describe('loadAssets', () => {
     const { platform, root } = fixture(t);
 
     const assets = loadAssets(platform.files, root);
-    const index = assets.get('/');
+    const index = assets.get('/', 'blue');
 
     assert.ok(index);
     assert.equal(index.type, HTML);
@@ -185,7 +192,7 @@ describe('loadAssets', () => {
     const { platform, root } = fixture(t);
 
     const assets = loadAssets(platform.files, root);
-    const at = (path: string) => assets.get(`/assets/${assets.build}/${path}`);
+    const at = (path: string) => assets.get(`/assets/${assets.build}/${path}`, 'blue');
 
     for (const [path, type] of [
       ['web/app.js', JS],
@@ -206,7 +213,7 @@ describe('loadAssets', () => {
     const { platform, root } = fixture(t);
 
     const assets = loadAssets(platform.files, root);
-    const at = (path: string) => assets.get(`/assets/${assets.build}/${path}`);
+    const at = (path: string) => assets.get(`/assets/${assets.build}/${path}`, 'blue');
 
     assert.equal(at('vendor/xterm/xterm/lib/xterm.mjs')?.type, JS);
     assert.equal(
@@ -256,7 +263,7 @@ describe('loadAssets', () => {
       '/favicon.ico',
       '',
     ]) {
-      assert.equal(assets.get(path), null, path);
+      assert.equal(assets.get(path, 'blue'), null, path);
     }
   });
 
@@ -264,8 +271,8 @@ describe('loadAssets', () => {
     const { platform, root } = fixture(t, { icons: true });
 
     const assets = loadAssets(platform.files, root);
-    const manifest = assets.get('/manifest.webmanifest');
-    const favicon = assets.get('/favicon.ico');
+    const manifest = assets.get('/manifest.webmanifest', 'blue');
+    const favicon = assets.get('/favicon.ico', 'blue');
 
     assert.ok(manifest);
     assert.equal(manifest.type, MANIFEST_TYPE);
@@ -283,7 +290,7 @@ describe('loadAssets', () => {
     const { platform, root } = fixture(t, { icons: true });
 
     const assets = loadAssets(platform.files, root);
-    const at = (path: string) => assets.get(`/assets/${assets.build}/${path}`);
+    const at = (path: string) => assets.get(`/assets/${assets.build}/${path}`, 'blue');
 
     assert.equal(at('web/manifest.webmanifest'), null);
     assert.equal(at('web/icons/favicon.ico')?.type, ICO);
@@ -293,7 +300,7 @@ describe('loadAssets', () => {
       assert.deepEqual(Buffer.from(at(path)?.body ?? []), Buffer.from(ICONS[path] ?? ''), path);
     }
     for (const path of ['/icons/favicon.ico', '/web/icons/favicon.ico', '/manifest.json']) {
-      assert.equal(assets.get(path), null, path);
+      assert.equal(assets.get(path, 'blue'), null, path);
     }
   });
 
@@ -314,16 +321,72 @@ describe('loadAssets', () => {
     const { platform, root } = withRealWeb(t);
 
     const assets = loadAssets(platform.files, root);
-    const manifest = assets.get('/manifest.webmanifest');
+    const manifest = assets.get('/manifest.webmanifest', 'blue');
 
     assert.ok(manifest);
     const icons = (JSON.parse(text(manifest.body)) as { icons: Array<{ src: string }> }).icons;
     assert.equal(icons.length, 7);
     for (const { src } of icons) {
       assert.ok(src.startsWith(`/assets/${assets.build}/web/icons/`), src);
-      assert.equal(assets.get(src)?.type, PNG, src);
+      assert.equal(assets.get(src, 'blue')?.type, PNG, src);
     }
-    assert.equal(assets.get('/favicon.ico')?.type, ICO);
+    assert.equal(assets.get('/favicon.ico', 'blue')?.type, ICO);
+  });
+
+  test("the checkout's own files for each icon (S2 12.12): '/', the manifest and '/favicon.ico' name the icon's folder of ICON_DIRS and nothing else changes; Ember's files are its own", (t) => {
+    const { platform, root } = withRealWeb(t);
+    const assets = loadAssets(platform.files, root);
+    const body = (path: string, icon: WindowIcon): Buffer =>
+      Buffer.from(assets.get(path, icon)?.body ?? assert.fail(`${path} for ${icon}`));
+    const versioned = `/assets/${assets.build}/`;
+
+    assert.deepEqual(ICON_DIRS, { blue: 'web/icons/', ember: 'web/icons/ember/' });
+    const blueIndex = body('/', 'blue').toString('utf8');
+    const emberIndex = body('/', 'ember').toString('utf8');
+    assert.match(blueIndex, new RegExp(`href="${versioned}web/icons/favicon\\.ico"`));
+    assert.equal(
+      emberIndex,
+      blueIndex.replaceAll(`${versioned}web/icons/`, `${versioned}web/icons/ember/`),
+    );
+    assert.notEqual(emberIndex, blueIndex);
+    for (const icon of ['blue', 'ember'] as const) {
+      assert.ok(
+        body('/', icon)
+          .toString('utf8')
+          .includes(`href="${assets.favicon(icon)}"`),
+        `${icon}: favicon() is the path '/' names`,
+      );
+      assert.equal(assets.favicon(icon), `${versioned}${ICON_DIRS[icon]}favicon.ico`);
+    }
+
+    const blueManifest = body('/manifest.webmanifest', 'blue').toString('utf8');
+    const emberManifest = body('/manifest.webmanifest', 'ember').toString('utf8');
+    assert.equal(
+      emberManifest,
+      blueManifest.replaceAll(`${versioned}web/icons/`, `${versioned}web/icons/ember/`),
+    );
+    const icons = (JSON.parse(emberManifest) as { icons: Array<{ src: string }> }).icons;
+    assert.equal(icons.length, 7);
+    for (const { src } of icons) {
+      assert.ok(src.startsWith(`${versioned}web/icons/ember/`), src);
+      assert.equal(assets.get(src, 'ember')?.type, PNG, src);
+      assert.deepEqual(
+        body(src, 'ember'),
+        readFileSync(join(checkout, src.slice(versioned.length))),
+        src,
+      );
+    }
+
+    assert.equal(assets.get('/favicon.ico', 'ember')?.type, ICO);
+    assert.deepEqual(
+      body('/favicon.ico', 'ember'),
+      readFileSync(join(checkout, 'web/icons/ember/favicon.ico')),
+    );
+    assert.deepEqual(
+      body('/favicon.ico', 'blue'),
+      readFileSync(join(checkout, 'web/icons/favicon.ico')),
+    );
+    assert.notDeepEqual(body('/favicon.ico', 'ember'), body('/favicon.ico', 'blue'));
   });
 
   test("the checkout's own manifest: every .mjs and .css is served, nothing else of vendor/", (t) => {
@@ -335,7 +398,7 @@ describe('loadAssets', () => {
     assert.ok(entries);
     const served = entries
       .map((e) => e.path)
-      .filter((path) => assets.get(`/assets/${assets.build}/${path}`) !== null);
+      .filter((path) => assets.get(`/assets/${assets.build}/${path}`, 'blue') !== null);
     assert.deepEqual(
       served,
       entries.map((e) => e.path).filter((path) => /\.(mjs|css)$/.test(path)),
@@ -350,7 +413,7 @@ describe('loadAssets', () => {
 
     const assets = loadAssets(platform.files, root);
 
-    assert.equal(assets.get('/'), null);
+    assert.equal(assets.get('/', 'blue'), null);
   });
 
   test("an empty web/ is no error: '/' is not on the list", (t) => {
@@ -360,7 +423,7 @@ describe('loadAssets', () => {
 
     const assets = loadAssets(platform.files, root);
 
-    assert.equal(assets.get('/'), null);
+    assert.equal(assets.get('/', 'blue'), null);
   });
 
   test('refuses a checkout whose vendored file was altered', (t) => {
@@ -538,12 +601,13 @@ async function serve(
   t: TestContext,
   platform: Platform,
   assets: Assets,
-  routes: Parameters<typeof httpHandler>[2] = {},
+  routes: Parameters<typeof httpHandler>[3] = {},
+  icon: () => WindowIcon = () => 'blue',
 ): Promise<number> {
   let bound = 0;
   const listener = await platform.net.listenHttp(
     { host: '127.0.0.1', port: 0 },
-    { request: httpHandler(assets, () => bound, routes) },
+    { request: httpHandler(assets, () => bound, icon, routes) },
   );
   bound = listener.port;
   t.after(() => listener.close());
@@ -582,6 +646,28 @@ describe('httpHandler', () => {
     assert.equal(answer.headers['content-type'], HTML);
     assert.equal(answer.body, INDEX.replaceAll('/assets/__VERSION__/', `/assets/${build}/`));
     assert.equal(answer.headers['cache-control'], 'no-store');
+  });
+
+  test("GET '/', '/manifest.webmanifest' and '/favicon.ico' read the icon at each request (S2 12.12)", async (t) => {
+    const { platform, root } = withRealWeb(t);
+    const assets = loadAssets(platform.files, root);
+    let icon: WindowIcon = 'blue';
+    const port = await serve(t, platform, assets, {}, () => icon);
+    const ember = `/assets/${assets.build}/web/icons/ember/`;
+
+    assert.ok(!(await send(port, '/')).body.includes(ember));
+    assert.ok(!(await send(port, '/manifest.webmanifest')).body.includes(ember));
+    assert.deepEqual(
+      (await send(port, '/favicon.ico')).bytes,
+      readFileSync(join(checkout, 'web/icons/favicon.ico')),
+    );
+    icon = 'ember';
+    assert.ok((await send(port, '/')).body.includes(`href="${ember}favicon.ico"`));
+    assert.ok((await send(port, '/manifest.webmanifest')).body.includes(`"${ember}icon-512.png"`));
+    const favicon = await send(port, '/favicon.ico');
+    assert.deepEqual(favicon.bytes, readFileSync(join(checkout, 'web/icons/ember/favicon.ico')));
+    assert.equal(favicon.headers['content-type'], ICO);
+    assert.equal(favicon.headers['cache-control'], 'no-store');
   });
 
   test('GET a versioned file of web/ → its bytes, its type, immutable', async (t) => {
@@ -777,6 +863,7 @@ describe('httpHandler', () => {
       build: '0123456789abcdef',
       keeperCode: '',
       get: (path) => (path === '/favicon.ico' ? icon : null), // as stage E's list will have it
+      favicon: () => '',
     };
     const port = await serve(t, platform, assets);
 
@@ -904,7 +991,13 @@ describe('httpHandler', () => {
     let bound = 0;
     const listener = await platform.net.listenHttp(
       { host: '127.0.0.1', port: 0 },
-      { request: httpHandler(assets, () => bound) },
+      {
+        request: httpHandler(
+          assets,
+          () => bound,
+          () => 'blue',
+        ),
+      },
     );
     t.after(() => listener.close());
     const port = listener.port;

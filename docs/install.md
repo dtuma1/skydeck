@@ -550,7 +550,8 @@ optional. Unknown keys are an error, so a typo is not silently ignored.
 
 **In the window: Settings.** The gear in the window's title bar (or `> settings` in the quick
 switcher, Ctrl+Shift+P) opens Settings. It shows first what is easy to change, each saved the moment
-you pick it: **Appearance** (the window's colours, "Colours" below), **Links** — `Open links in`
+you pick it: **Appearance** (the window's colours, "Colours" below, and its `Icon`,
+`window.icon`, "The icon" below), **Links** — `Open links in`
 (`window.links`), `Web addresses in replies` (`window.webAddresses`: `As links` or `As plain text`,
 for the sessions started after the change) and `Ticket address` (`ticketUrl`; saved on Enter, or
 when you leave the field, if you changed it; Esc closes Settings without saving it) — and **The
@@ -970,6 +971,7 @@ In `config.json` ("Configuration" above), all optional; "In the window" and "App
 | `window.envHint` | `"on"` | change, first | at once | `"on"`: the window shows a bar when a startup file of your login shell changed after the window's server took its environment, and says how to apply the change ("When a shell startup file changed" above). `"off"`: no bar, and the window does not look. `skydeck doctor`'s line does not follow it. `"on"` or `"off"`; anything else: `<file>: "window.envHint" must be "on" or "off"`. |
 | `window.sessionHint` | `"on"` | change, first | at the next session or shell started in the window; a running one keeps what it got | `"on"`: a session that starts in a terminal of the window (a first start, a resume, after `/clear`, after a compaction) is told, in one line of context, that its environment is a copy taken when the window's server started and that `skydeck doctor` says why a command fails only there. skydeck starts the window's programs and shells with `SKYDECK_WINDOW=1` for it. `"off"`: they get `SKYDECK_WINDOW=quiet`, and a session is told nothing. A session in any other terminal is never told. It needs the hook entry `skydeck install` writes now. `"on"` or `"off"`; anything else: `<file>: "window.sessionHint" must be "on" or "off"`. |
 | `window.newDir` | `null` | change, first | at once, from the next new form | The directory the window's new form (Ctrl+Shift+N, `+ New`) always starts with, whichever session is selected; you can still pick or type another there. `null`: the selected session's directory, else the most recent one. An absolute path (`~/` is not expanded); anything else: `<file>: "window.newDir" must be an absolute path or null`. Settings also refuses a directory that does not exist (`the directory <dir> does not exist`); one removed later is still put into the form, and Start says it does not exist. |
+| `window.icon` | `"blue"` | change, first | at once in the window; the taskbar button may need the window opened anew | The window's icon, in its title bar and taskbar button: `"blue"`, the blue-to-violet cloud, or `"ember"`, the same drawing in orange. `"blue"` or `"ember"`; anything else: `<file>: "window.icon" must be "blue" or "ember"`. |
 
 With `"terminal": "window"` (stage C) the commands start their sessions in the window too:
 "Starting sessions in the window from a terminal (stage C)" below. An example, for a PC with two
@@ -2295,6 +2297,10 @@ colour shows around it). Its `favicon.ico` holds the picture drawn for every siz
 taskbar button and its title bar show at a scaling of 100 % to 250 % in steps of 25 % (16 to 64
 pixels), the lines bolder at the two smallest; manual check W3 says whether Edge shows it there and
 whether it is sharp.
+Settings, Appearance, `Icon` picks it: `Blue`, the icon above, or `Ember`, the same drawing in
+orange (`window.icon` in `config.json`). The window's title bar takes the new icon at once. The
+taskbar button may keep the old one until you close the window and open it again
+(`skydeck window`).
 The page also has a manifest, for the icon: Edge's menu may offer to install the page as an app.
 Do not: the window is opened by `skydeck window`, and the page is built not to be installable (its
 manifest names no start address).

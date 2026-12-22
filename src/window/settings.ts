@@ -23,7 +23,7 @@
  * ONCE) are put into its configuration; a key read at the start never is (the keep-alive holds
  * `config.window` itself), so a change of one shows "applies after the window restarts".
  */
-import { DEFAULT_CONFIG, parseConfig, UPDATE_CHECKS } from '../platform/config.ts';
+import { DEFAULT_CONFIG, parseConfig, UPDATE_CHECKS, WINDOW_ICONS } from '../platform/config.ts';
 import type { Config } from '../platform/config.ts';
 import { ConfigError, UsageError } from '../platform/errors.ts';
 import type { FileInfo, Files } from '../platform/types.ts';
@@ -334,6 +334,17 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingRow>> = {
     names: null,
     ...TEXT,
     nullable: true,
+    applies: 'now',
+  },
+  'window.icon': {
+    group: 'The window',
+    meaning:
+      'The window’s icon, in its title bar and taskbar button: "blue" or "ember" (orange). The window takes it at once; Windows may keep the old one until the window is closed and opened again.',
+    kind: 'change',
+    names: null,
+    control: 'choice',
+    choices: WINDOW_ICONS,
+    nullable: false,
     applies: 'now',
   },
 };

@@ -51,6 +51,7 @@ describe('loadConfig', () => {
       envHint: 'on',
       sessionHint: 'on',
       newDir: null,
+      icon: 'blue',
     });
   });
 
@@ -75,6 +76,7 @@ describe('loadConfig', () => {
         envHint: 'off',
         sessionHint: 'off',
         newDir: '/home/u/work',
+        icon: 'ember',
       },
     });
 
@@ -90,6 +92,7 @@ describe('loadConfig', () => {
       envHint: 'off',
       sessionHint: 'off',
       newDir: '/home/u/work',
+      icon: 'ember',
     });
     assert.equal(parseConfig('{"window":{"port":65535}}', 'x').window.port, 65535);
     assert.equal(parseConfig('{"window":{"profileDir":"c:\\\\"}}', 'x').window.profileDir, 'c:\\');
@@ -196,6 +199,26 @@ describe('loadConfig', () => {
           assert.equal(
             error.message,
             '/c/config.json: "window.newDir" must be an absolute path or null',
+            value,
+          );
+          return true;
+        },
+      );
+    }
+  });
+
+  test('window.icon is "blue" unless set, and takes "blue" or "ember" (S2 12.12, 16.4)', () => {
+    assert.equal(parseConfig('{}', 'x').window.icon, 'blue');
+    assert.equal(parseConfig('{"window":{"icon":"blue"}}', 'x').window.icon, 'blue');
+    assert.equal(parseConfig('{"window":{"icon":"ember"}}', 'x').window.icon, 'ember');
+    for (const value of ['"Ember"', '"orange"', '""', 'null', 'true', '["ember"]']) {
+      assert.throws(
+        () => parseConfig(`{"window":{"icon":${value}}}`, '/c/config.json'),
+        (error: unknown) => {
+          assert.ok(error instanceof ConfigError, String(error));
+          assert.equal(
+            error.message,
+            '/c/config.json: "window.icon" must be "blue" or "ember"',
             value,
           );
           return true;
@@ -398,6 +421,7 @@ describe('parseConfig', () => {
         envHint: 'on',
         sessionHint: 'on',
         newDir: null,
+        icon: 'blue',
       },
     });
   });

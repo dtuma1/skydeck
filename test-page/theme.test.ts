@@ -565,7 +565,9 @@ test("the window's theme, in Settings' Appearance (follow-up F13, F39)", async (
           const first = document.querySelector('#settings .settings-short-group');
           return {
             group: first?.querySelector('.settings-group')?.textContent ?? null,
-            labels: [...(first?.querySelectorAll('label') ?? [])].map((one) => one.textContent),
+            labels: [...(first?.querySelectorAll('label') ?? [])]
+              .filter((one) => one.checkVisibility())
+              .map((one) => one.textContent),
             modes: [...(document.getElementById('settings-mode') as HTMLSelectElement).options].map(
               (option) => [option.value, option.textContent],
             ),

@@ -56,7 +56,13 @@ async function serveFixture(t: TestContext): Promise<{ url: string; port: number
   let bound = 0;
   const listener = await platform.net.listenHttp(
     { host: '127.0.0.1', port: 0 },
-    { request: httpHandler(assets, () => bound) },
+    {
+      request: httpHandler(
+        assets,
+        () => bound,
+        () => 'blue',
+      ),
+    },
   );
   bound = listener.port;
   t.after(() => listener.close());

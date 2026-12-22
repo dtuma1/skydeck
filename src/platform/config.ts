@@ -15,6 +15,14 @@ function isUpdateCheck(value: unknown): value is UpdateCheck {
   return UPDATE_CHECKS.some((one) => one === value);
 }
 
+/** S2 12.12: the window's icon, the blue picture or the orange one (Ember). */
+export const WINDOW_ICONS = ['blue', 'ember'] as const;
+export type WindowIcon = (typeof WINDOW_ICONS)[number];
+
+function isWindowIcon(value: unknown): value is WindowIcon {
+  return WINDOW_ICONS.some((one) => one === value);
+}
+
 /** The keys of `window` (S2 16.4). */
 export interface WindowConfig {
   port: number; // 1..65535 (A6)
@@ -42,6 +50,8 @@ export interface WindowConfig {
   /** S2 12.6: the directory the window's new form always starts with, an absolute path; null:
    *  the selected session's, else the most recent one. */
   newDir: string | null;
+  /** S2 12.12: the icon the server names to the page (its favicon and manifest). */
+  icon: WindowIcon;
 }
 
 /**
@@ -102,6 +112,7 @@ export const DEFAULT_CONFIG: Config = {
     envHint: 'on',
     sessionHint: 'on',
     newDir: null,
+    icon: 'blue',
   },
 };
 
@@ -249,7 +260,8 @@ function readStatusRules(value: unknown, fail: (problem: string) => never): Tick
  * `keepAlive` neither "wsl" nor "off", `links` neither "default" nor "edge", `updateCheck` not
  * "off", "15min", "hourly" or "daily" (F38), `copyOnSelect` neither true nor false (issue #184),
  * `webAddresses` neither "links" nor "text" (S2 7.4), `envHint` neither "on" nor "off" (S2 5.2),
- * `sessionHint` neither "on" nor "off" (S2 7.4), `newDir` neither null nor an absolute path (S2 12.6).
+ * `sessionHint` neither "on" nor "off" (S2 7.4), `newDir` neither null nor an absolute path (S2 12.6),
+ * `icon` neither "blue" nor "ember" (S2 12.12).
  *
  * `claudeHome`, `ticketUrl` and `wezterm.domain` may also be `null`, which is their default; an
  * empty `wezterm.domain` is an error like an empty `claudeCommand`.
@@ -428,6 +440,12 @@ export function parseConfig(text: string, source: string): Config {
                 fail('"window.newDir" must be an absolute path or null');
               }
               config.window.newDir = item;
+              break;
+            case 'icon':
+              if (!isWindowIcon(item)) {
+                fail('"window.icon" must be "blue" or "ember"');
+              }
+              config.window.icon = item;
               break;
             default:
               fail(`unknown key "window.${name}"`);

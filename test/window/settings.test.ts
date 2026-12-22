@@ -52,6 +52,7 @@ const CHANGEABLE = [
   'window.envHint',
   'window.sessionHint',
   'window.newDir',
+  'window.icon',
 ];
 const SHOWN_ONLY = [
   'claudeCommand',
@@ -77,6 +78,7 @@ const AT_ONCE = [
   'window.envHint',
   'window.sessionHint',
   'window.newDir',
+  'window.icon',
 ];
 
 /** Every key of a Config as config.json names it: `<key>`, or `<object>.<key>` one level down. */
@@ -829,6 +831,7 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
       'window.envHint': 'off',
       'window.sessionHint': 'off',
       'window.newDir': dirname(w.path),
+      'window.icon': 'ember',
     };
     assert.deepEqual(Object.keys(values), AT_ONCE);
     for (const [key, value] of Object.entries(values)) {
@@ -939,6 +942,31 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
     assert.equal(w.settings.reset('window.newDir').ok, true);
     assert.deepEqual(w.json(), { prRefreshMinutes: 7 });
     assert.equal(w.d.deck.config.window.newDir, null);
+  });
+
+  test('window.icon: "blue" by default, a choice of "blue" and "ember"; "ember" is written to the file and is in the running configuration at once; another value is refused, nothing changed; Default is blue again', (t) => {
+    const w = world(t, { prRefreshMinutes: 7 });
+    const shown = setting(w.settings.payload(), 'window.icon');
+    assert.deepEqual(
+      [shown.value, shown.inFile, shown.control, shown.choices],
+      ['blue', false, 'choice', ['blue', 'ember']],
+    );
+    assert.equal(w.settings.set('window.icon', 'ember').ok, true);
+    assert.deepEqual(w.json(), { prRefreshMinutes: 7, window: { icon: 'ember' } });
+    assert.equal(w.d.deck.config.window.icon, 'ember');
+    assert.equal(setting(w.settings.payload(), 'window.icon').pending, false);
+
+    const outcome = w.settings.set('window.icon', 'orange');
+    assert.deepEqual(
+      [outcome.ok, outcome.ok ? null : outcome.error],
+      [false, '"window.icon" must be "blue" or "ember"'],
+    );
+    assert.deepEqual(w.json(), { prRefreshMinutes: 7, window: { icon: 'ember' } });
+    assert.equal(w.d.deck.config.window.icon, 'ember');
+
+    assert.equal(w.settings.reset('window.icon').ok, true);
+    assert.deepEqual(w.json(), { prRefreshMinutes: 7 });
+    assert.equal(w.d.deck.config.window.icon, 'blue');
   });
 
   test('window.updateCheck: the four values, "hourly" by default; each is saved to the file and applies at once', (t) => {

@@ -898,7 +898,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
     },
   );
   await t.test(
-    'the short screen (F39): four groups, twelve controls (F38: Updates; #184: Copy on select; Web addresses in replies; the shell startup file hint; #236: Tell sessions about skydeck doctor; New sessions start in) under plain labels, each showing the file’s value; a hint only under nine (#204: Mode); `after a restart` beside Keep WSL running; no Save, no Default, no line about the default, the file or when a change applies',
+    'the short screen (F39): four groups, thirteen controls (F38: Updates; #184: Copy on select; Web addresses in replies; the shell startup file hint; #236: Tell sessions about skydeck doctor; New sessions start in; the window’s Icon) under plain labels, each showing the file’s value; a hint only under ten (#204: Mode); `after a restart` beside Keep WSL running; no Save, no Default, no line about the default, the file or when a change applies',
     async (t) => {
       const l = await launched(t, chromium, {
         config: {
@@ -957,6 +957,14 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
               control: ['Default', 'Iris', 'Fomalhaut', 'Gruvbox Material Light'],
               value: 'default',
               hint: ['Light and dark each keep their own.'],
+              mark: [],
+            },
+            {
+              label: 'Icon',
+              labelled: true,
+              control: ['Blue', 'Ember'],
+              value: 'blue',
+              hint: ['The taskbar may keep the old one until the window reopens.'],
               mark: [],
             },
           ],
