@@ -37,23 +37,6 @@ const LINK_KINDS: Readonly<Partial<Record<SpoolEvent['detail'], LinkKind>>> = {
 };
 
 /**
- * 5.3 step 1. Reads <spoolDir>/*.ev in name order (dot files and bad/ ignored), and records them
- * in that order but for the files of one process, which are recorded in the process's order
- * (design 5.3 "Order", #207: names are in stamp order, and a wall clock that stepped back between
- * two hooks of one process puts the later first). Afterwards removes
- * the files in <badDir> older than seven days and the leftover `.<name>.tmp` files in <spoolDir>
- * older than one hour (age = modification time against the platform clock; a younger temporary
- * file may belong to a running hook). The removals are not counted in the result.
- *
- * Never throws for one file: a spool file that is not a regular file, cannot be read, or does not
- * parse (for any reason) is moved to spool/bad/; one whose row cannot be saved (any error the row
- * causes, the store's included), or that cannot be moved or removed, stays where it is. A failure
- * of the database as a whole is thrown at once, and the file stays. A scripted event that is
- * dropped (5.3: every one but the start of a process on a session skydeck knows) is counted once
- * its file is removed; a kept one counts as ingested. Each such problem is recorded in kv
- * `ingest_problems` (replaced on every run).
- */
-/**
  * What a recorded `--settings` value is stored as: the server's own file is dropped, a copy is the
  * user's value it was made of (dropped when that is gone), any other value is the user's.
  */
@@ -78,6 +61,23 @@ export function spoolPending(deck: Deck): boolean {
     .some((name) => !name.startsWith('.') && name.endsWith('.ev'));
 }
 
+/**
+ * 5.3 step 1. Reads <spoolDir>/*.ev in name order (dot files and bad/ ignored), and records them
+ * in that order but for the files of one process, which are recorded in the process's order
+ * (design 5.3 "Order", #207: names are in stamp order, and a wall clock that stepped back between
+ * two hooks of one process puts the later first). Afterwards removes
+ * the files in <badDir> older than seven days and the leftover `.<name>.tmp` files in <spoolDir>
+ * older than one hour (age = modification time against the platform clock; a younger temporary
+ * file may belong to a running hook). The removals are not counted in the result.
+ *
+ * Never throws for one file: a spool file that is not a regular file, cannot be read, or does not
+ * parse (for any reason) is moved to spool/bad/; one whose row cannot be saved (any error the row
+ * causes, the store's included), or that cannot be moved or removed, stays where it is. A failure
+ * of the database as a whole is thrown at once, and the file stays. A scripted event that is
+ * dropped (5.3: every one but the start of a process on a session skydeck knows) is counted once
+ * its file is removed; a kept one counts as ingested. Each such problem is recorded in kv
+ * `ingest_problems` (replaced on every run).
+ */
 export function ingestSpool(deck: Deck): IngestResult {
   const { files } = deck.platform;
   const { spoolDir } = deck.places;

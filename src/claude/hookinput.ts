@@ -143,6 +143,16 @@ function recordedCommand(encoded: string): string[] | null {
   return argv.length === 0 ? null : argv;
 }
 
+/** What is stored of a recorded launch command, its `--settings` values mapped by `ownSettings`. */
+export function storedArgv(
+  recorded: readonly string[],
+  cwd: string | null,
+  exists: (path: string) => boolean,
+  ownSettings: (value: string) => string | null,
+): string[] {
+  return storableArgv(absolutizePathFlags(mapSettingsFlags(recorded, ownSettings), cwd, exists));
+}
+
 /**
  * Parses one spool file (format: plan 2.10.1). Throws SpoolParseError when: the name does not
  * match ^[0-9]+-[0-9]+-[0-9]+\.ev$; there is no line '--'; a line before it has no '='; a key
@@ -165,16 +175,6 @@ function recordedCommand(encoded: string): string[] | null {
  * puts its own settings file into its launches (S2 8.2.10), which is not the user's and is never
  * stored (null), or merged into a copy of the user's value, which is stored as the user gave it.
  */
-/** What is stored of a recorded launch command, its `--settings` values mapped by `ownSettings`. */
-export function storedArgv(
-  recorded: readonly string[],
-  cwd: string | null,
-  exists: (path: string) => boolean,
-  ownSettings: (value: string) => string | null,
-): string[] {
-  return storableArgv(absolutizePathFlags(mapSettingsFlags(recorded, ownSettings), cwd, exists));
-}
-
 export function parseSpoolFile(
   name: string,
   content: string,
