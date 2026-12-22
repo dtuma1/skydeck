@@ -2258,9 +2258,10 @@ while no restore runs. Enter on it, not a click (a click on it does nothing), re
 sessions the banner had preselected, and the run's report shows where the banner's report shows;
 the footer then says `↑ ↓ move · Enter restore · Esc close`. A text
 that starts with `>` lists no session; without the offer it says `No command matches. > settings
-opens the settings; > tour starts the tour of the window; > restore is listed after Not now on the
-restore banner, until WSL restarts.` (`> settings` and `> tour` are the switcher's other two
-commands.) Every other text lists
+opens the settings; > tour starts the tour of the window; > new starts a new session; > restore is
+listed after Not now on the restore banner, until WSL restarts.` (`> settings`, `> tour` and `> new`
+are the switcher's other three commands; `> new` opens the New session form, as Ctrl+Shift+N
+does.) Every other text lists
 sessions only (` >restore`, with a space first, looks for the word `>restore`), so the offer is
 never one Enter away.
 

@@ -679,6 +679,11 @@ const switcher = createSwitcher(dom.switcher, {
       openTour();
     }
   },
+  new: () => {
+    if (windowChordGate('new')) {
+      openNew();
+    }
+  },
   now: () => listNow(),
   timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
 });

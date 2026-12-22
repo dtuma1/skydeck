@@ -561,6 +561,10 @@ describe('switcherFooter', () => {
       switcherFooter('start the tour', 0),
       '↑ ↓ move · Enter start the tour · Esc close',
     );
+    assert.equal(
+      switcherFooter('start a new session', 0),
+      '↑ ↓ move · Enter start a new session · Esc close',
+    );
   });
 
   test('each action, with more', () => {
