@@ -73,10 +73,14 @@ Each unit is one pull request on the fork, stacked in this order, and each ends 
    names `<stateDir>/permission-hook.json`, or a copy of the user's own `--settings` with the hook
    added (Claude Code takes only the last `--settings`); the recorded launch keeps the user's flag.
    The token is 32 random bytes in `<dataDir>/permission-hook-token`, mode 600, never on a command
-   line. Claude Code still shows its own dialog, and either side can answer; a request is released
-   with `{}` when the terminal answers it, the session leaves the window, a newer one comes, it
-   expires or the server stops. ExitPlanMode is not shown. Allow always adds every rule Claude
-   offers. Known limits: a subagent's request is not released by the live status, and a copied
+   line, sent in an `Authorization: Bearer` header. A request is held only while a page watches
+   the session's main chat; it is released with `{}` when the terminal answers it, the last page
+   stops watching, the session leaves the window, a newer one comes, it expires or the server
+   stops. ExitPlanMode is not shown. The panel shows every field of the input; when any was cut it
+   offers only Deny and Answer in the terminal. Allow always adds every rule Claude offers, and is
+   offered only when every one is a kind it describes exactly. A new prompt takes the keyboard to
+   the panel, not a button, and its yes buttons wait 500 ms. Known limits: a subagent's request is
+   not released by the live status (its dialog shows only after the hook returns), and a copied
    `--settings` does not follow later edits of the user's file. Checked against Claude Code
    2.1.352 to 2.1.355 with real requests.
 

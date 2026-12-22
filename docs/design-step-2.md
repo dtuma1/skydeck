@@ -205,8 +205,8 @@ The places of design 9.1 stay. Step 2 adds:
 | `<stateDir>/theme` | Issue #205: the window's light or dark, for a program that cannot ask a terminal (a status line, a script): `light\n` or `dark\n`, one word and a newline, nothing else (7.2). Looked at with each report of the page's colours and written when it does not hold their word (two servers sharing the state folder: the latest report wins), whole, through `.theme.<random>.tmp` beside it (mode 600) and a rename; a symbolic link there is replaced by the regular file, never followed; never removed by a stop; `uninstall --purge` removes it with the folder (16.2). |
 | the store | Migration 2 (10.2) and the `kv` entries of 10.2. |
 | `<dataDir>/permission-hook-token` | The fork's answer panel (8.2.10): the token of the permission hook, 64 lower-case hexadecimal digits (32 random bytes), mode 600. Made on first need and kept across server restarts, so that a session started before a restart still reaches the new server. A file of any other content is replaced; a symbolic link is refused, and the server then runs without the hook. |
-| `<stateDir>/permission-hook.json` | The fork's answer panel: the settings a window launch names with `--settings` (11.2): one `PermissionRequest` hook of type `http` to `http://127.0.0.1:<port>/hook/permission?token=<token>`, timeout 600 seconds. Mode 600, written after the port is bound, and not written again while it holds the same text. |
-| `<stateDir>/hook-settings/<terminal id>.json`, `.flag` | The fork's answer panel: for a launch that has a `--settings` of the user's own, that settings with the hook's group added (`.json`), and the user's own value as given (`.flag`), both mode 600 (11.2). Removed when no terminal of that id is left. |
+| `<stateDir>/permission-hook.json` | The fork's answer panel: the settings a window launch names with `--settings` (11.2): one `PermissionRequest` hook of type `http` to `http://127.0.0.1:<port>/hook/permission` with the header `Authorization: Bearer <token>` (never in the address, which Claude Code's debug and hook-error logs may show), timeout 600 seconds. Mode 600, written after the port is bound through a temporary file and a rename (a symbolic link there is replaced, never followed), and not written again while it holds the same text. |
+| `<stateDir>/hook-settings/<terminal id>.json`, `.flag` | The fork's answer panel: for a launch that has a `--settings` of the user's own, that settings with the hook's group added (`.json`), and the user's own value as given (`.flag`), both mode 600, each written through a temporary file and a rename; the folder is made mode 700, set back to 700 when wider, and refused (the launch then has no hook) when it is not a directory (11.2). Removed after a refresh when no terminal of that id is left and the spool holds no event (5.3) any more, so that a start not ingested yet still finds the user's value. |
 | the Edge profile folder | A Windows folder (5.4). Edge creates and writes it; skydeck never writes or removes it. |
 
 A unix socket path must be shorter than 108 bytes. With a fallback under `<stateDir>` or
@@ -2008,7 +2008,7 @@ for its default port (and the upgrade's `Origin` is then `http://127.0.0.1`).
 | `GET /assets/<asset version>/web/<path>`, `GET /assets/<asset version>/vendor/xterm/<path>` | A file of `web/` or `vendor/xterm/`; the layout mirrors the checkout, so `web/`'s modules import `../vendor/xterm/…` by relative URLs. Only files of a fixed list are served (no path is taken from the request beyond that list): every file of `web/` but `web/tsconfig.json` and `web/index.html` (served as `/` only), and the vendored `.mjs` and `.css` files of `vendor/MANIFEST.json`. `Cache-Control: max-age=31536000, immutable` under the versioned path. |
 | `GET /manifest.webmanifest`, `GET /favicon.ico` | The page's manifest and icon (12.12): `web/manifest.webmanifest` with the asset version put into its icons' URLs as into `index.html`'s, `application/manifest+json`; and `web/icons/favicon.ico`'s bytes, `image/x-icon` (the same file is also served under the versioned path, which is the one `index.html` names). |
 | `GET /ws` with `Upgrade: websocket` | 8.2.2. |
-| `POST /hook/permission?token=<token>` | The fork's answer panel (8.2.10): Claude Code's `PermissionRequest` hook of a window session. A request with an `Origin` header or another token is answered 403 before its body is read; a body above 10 MiB 413; one that is not a `PermissionRequest` of a session 400. |
+| `POST /hook/permission` | The fork's answer panel (8.2.10): Claude Code's `PermissionRequest` hook of a window session, the token in `Authorization: Bearer <token>`. A request with an `Origin` header, a query string, or no or another token is answered 403 before its body is read; a body above 10 MiB 413; one that is not a `PermissionRequest` of a session 400. |
 | `OPTIONS` | 403. |
 | any other method but `GET` (`HEAD` included) | 405 with `Allow: GET`. | `/hook/permission` takes `POST` only (405 with `Allow: POST`).
 | any other `GET` | 404. |
@@ -2287,7 +2287,7 @@ Page → server (after `hello` and `start`, 8.2.2):
 | `dismiss-carry-over` | `sessionId` | Follow-up F40, 12.6: the bar's ×: the offer of that session ends for good, nothing copied; `ok` also when it was answered already (sent twice, or from two windows), and then nothing is written. Refused, nothing written, with `there is no offer to dismiss for this session` for a session without a `clear` link from after the first start with F40. |
 | `shell` | `term` (a terminal id), `cols`, `rows` (the shell's first size) | Issue #199, 7.10: opens a shell under the window's session terminal `term` (`src/window/shells.ts`, 7.10's opening rules): the account's login shell, in that terminal's folder, with the environment of 7.4; answered `ok` once its program runs (or when the terminal has a shell already: nothing is started), else the refusal's words. The act names only the terminal: the program, its argument, its folder and its environment are the server's, and no field of it can carry one (15.1). No act hides, shows or ends a shell: shown and hidden is each page's (12.6), the end is the shell's `exit` or its session's (7.10). |
 | `send` | `term` (a terminal id), `text` (the prompt: at most 64 KiB of UTF-8, as `input.data`) | The fork's chat composer (12.6, docs/plans/chat-view.md unit 3), `src/window/send.ts`: types a prompt into the window's terminal `term`, only into Claude Code's empty input box, and presses Enter only once the box shows it and nothing changed. The server reads the text as the composer does: CRLF and CR become LF, every control character but LF and tab (so every ESC) is dropped, the ends are trimmed. **Before it writes** it looks at the terminal (state `running`, no restart holds it), at its session's live-session file read at that moment (not the tick's copy, which can be a second old: 10.3) and at the terminal's screen as the screen side holds it (7.2), read by `src/claude/prompt-screen.ts`. Refused, nothing written, with the words as the result's error: `there is nothing to send` (empty once cleaned); `this terminal is no longer there`; `this session does not run in this terminal now` (its state is not `running`: starting, ended, lost, reconnecting…); `skydeck is restarting this session`; `Claude's state cannot be read now; try again in a moment` (the session has no trusted live file); `Claude waits for an answer; answer it in the terminal first` (its live status is `waiting`); `the terminal shows a question or a dialog; answer it there first` (`dialog`: a permission, trust, plan or AskUserQuestion screen, also one the live status does not show yet); `the terminal shows a menu or a search; close it there first` (`menu`: `/model`, `/resume`, Esc Esc's rewind list, Ctrl+R's history search, a popup over the box); `the terminal does not show Claude's prompt; look at it first` (`screen`: no input box at its bottom); `the terminal's prompt is in shell mode (!); leave it there first` (`shell`); `the terminal has a draft; send it or clear it there` (`draft`: the box holds text; the server never clears it, since Ctrl+U clears one line only and means other things in a menu); `the terminal does not take input now` (`closed`: its input is full or it ended). **Then** it writes the text as one bracketed paste (`ESC[200~` … `ESC[201~`) through the registry's input path, and nothing else: no Ctrl+U. It reads the screen every 50 ms, up to 2 seconds, until the box shows the text (white space aside; a shell command `!x` as shell mode with `x`; a long paste as Claude Code's `[Pasted text #n …]` line) or the box is gone. **Just before Enter** it looks again: the same session and the same program in the terminal, a live file not `waiting`, and the box showing the text with nothing over it but the popup of the very slash command it is (Enter runs that command). Only then it writes `\r`. When this second look fails nothing more is written, and the result's error is `the text is in the terminal but was not sent: <why>; check the terminal`, `<why>` one of `Claude opened a question or a dialog`, `the terminal shows a menu`, `the terminal no longer shows Claude's prompt`, `Claude waits for an answer`, `the session in the terminal changed` (another session id, another process, a restart, or no live file of the session any more), `the session stopped running in the terminal`, `the text did not show in the prompt in time`; the result has `typed` (the `result` below). Sends to one terminal go one after the other. A busy session takes it (its box is there; Claude queues the prompt). `ok` means Enter was written, not that Claude took the prompt. The text is never stored or logged; a log line names the terminal and the reason only. Known limit: while Claude is busy, a dialog it opens within about one render frame (16 to 32 ms) plus the transport to the server's screen model (pty, keeper, headless xterm.js) can receive the paste or the Enter, since Claude switches its input to the dialog before the frame is drawn. The operator accepted this to keep queueing. An idle Claude opens a dialog only when work starts without the user (a background task or subagent, a scheduled prompt); a send at that moment carries the same limit. |
-| `answer` | `session`, `prompt` (the held request's id: 16 lower-case hexadecimal digits), `decision`: `{ kind: 'allow' }`, `{ kind: 'allow-always' }`, `{ kind: 'deny' }`, or `{ kind: 'answers', answers }` with one `{ labels, other, note }` per question in order (`labels`: the chosen options' labels, at most 64; `other`: the user's own answer, or empty; `note`: a note, or empty) | The fork's answer panel (12.6, 8.2.10), `src/window/prompts.ts`: answers what Claude asks. Refused, nothing sent to Claude: `Claude no longer asks this; look at the terminal` (no such request held for that session: answered, released, or answered in the terminal); `this request offers no rule to allow always` (`allow-always` while Claude offers no rule); `this prompt is a question: answer it` (`allow` or `allow-always` for a question); `this prompt is not a question` (`answers` for a permission); `the answer does not fit the questions; look at them again` (another count, an unknown label, more than one label for a question of one choice, or nothing chosen). |
+| `answer` | `session`, `prompt` (the held request's id: 16 lower-case hexadecimal digits), `decision`: `{ kind: 'allow' }`, `{ kind: 'allow-always' }`, `{ kind: 'deny' }`, `{ kind: 'terminal' }` (leave it to Claude Code's own dialog: the request is answered `{}`), or `{ kind: 'answers', answers }` with one `{ labels, other, note }` per question in order (`labels`: the chosen options' labels, at most 64; `other`: the user's own answer, or empty; `note`: a note, or empty) | The fork's answer panel (12.6, 8.2.10), `src/window/prompts.ts`: answers what Claude asks. Refused, nothing sent to Claude: `Claude no longer asks this; look at the terminal` (no such request held for that session: answered, released, or answered in the terminal); `this request offers no rule to allow always` (`allow-always` while Claude offers no rule, or one of a kind the panel does not describe exactly); `this request is too long to show in full; answer it in the terminal` (`allow` or `allow-always` for a request of which something was cut); `this prompt is a question: answer it` (`allow` or `allow-always` for a question); `this prompt is not a question` (`answers` for a permission); `the answer does not fit the questions; look at them again` (another count, an unknown label, more than one label for a question of one choice, or nothing chosen). |
 
 An unknown kind or field is refused, and so is a string over its limit (in UTF-8 bytes: paths and
 URLs 4,096 — a `ticket`'s `text` too —, `input.data` 64 KiB, a note's `text` and `base` 64 KiB
@@ -2333,7 +2333,7 @@ Server → page:
 | `update` | Follow-up F38, 16.5: `update`, the check for a newer skydeck, to a page right after its `start` and to every page on each change: `checking` (one runs), `check` (null: this server's own first check or look has not ended — it sends no stored outcome before), `checkedAtNs` (when the last check ended, whatever it found, or null), `fetchedAtNs` (when the last fetch that worked ended, or null) and `failure` (`{ atNs, line }` when the last check failed — its fetch, a git call of its look, or the check itself —, else null). `check` is `{ state: 'cannot', summary }` (the look could not tell: its line), `{ state: 'current', summary }` (`skydeck is up to date (<branch> at <version>, <id>, as <upstream>)`, or `nothing new on <upstream>: this checkout has <n> commits that it does not have`) or `{ state: 'available', summary, from, to, versions, upstream, notes, moreNotes, others, otherCount, upgradesDatabase, blocked }` (`<n> new commits on <upstream>`; `from` and `to` HEAD's and the new commit's full ids; `versions` their versions as the server writes them, `0.9.16 → 0.9.19` (one not known: its short id), or null when neither is known; `upstream` its short name; `notes` the notes of what is new the update brings, newest first, at most 20, each `{ title, paragraphs }` in runs `{ text, code }` cut by the server at the backticks, and `moreNotes` how many more; `others` the subjects of the newest commits that add none, at most 20, and `otherCount` how many there are; `upgradesDatabase` whether it changes the database's upgrade steps; `blocked` why it cannot be applied as it is, or null; 16.5 "What an update brings"). Milestone 2's three fields: `applying` (`{ to, sinceNs, name }` while an update started from a window runs — the commit's full id, since when, and how the running form names it, its version or else its short id —, else null), `log` (`<stateDir>/update.log`, what the page names while the server is away, 6.3) and `result` (`{ ok, text }`: how the last update from the window ended, `updated to <version>` or why not, until a page sends `update-seen`; else null). `version`: the version of the server's checkout (`0.9.16`, or `0.9.16+2`; 16.5 "The window's check"), read at the server's first tick and then from each look that gets as far as HEAD (a check, the dialog's look: a tag a check's fetch brought shows at once), for the settings screen; null until then, and when it has none. Every text sanitised and clipped to 300 characters (`result`'s to 600). |
 | `env-hint` | Issue #234, 5.2: `hint`, the bar of a changed startup file, to a page right after its `start` (after `update`) and to every page on each change: `{ file, takenAtNs }` — the startup file modified most recently after the server's environment was taken, `~/…` under the home and sanitised, and when that environment was taken (`envOrigin.atNs`) —, or null for no bar (sent at the `start` too, so that a page that reconnects to a server with a fresh environment loses a bar it still shows). |
 | `chat` | The fork's chat feed (8.2.9): `session`, `agent`, `epoch` (a whole number), `version` (the latest `v` of the chat), `reset`, `messages` (the chat's messages, `src/claude/chat-types.ts`). With `reset` the page drops the messages it has of that chat first. |
-| `prompt` | The fork's answer panel (8.2.10): `session`, and `prompt`, what the session asks now, or null when it asks nothing in the window: `{ kind: 'permission', id, agent, agentType, tool, summary, input, more, description, always }` (`summary`: the command, the file or the address the tool acts on; `input`: the rest of the tool's input as JSON, at most 8,000 characters, `more` when cut; `always`: the rules Allow always adds, each in words, `[]` for none) or `{ kind: 'question', id, agent, agentType, questions }` (each `{ question, header, multiSelect, options: [{ label, description }] }`). Sent to every page on each change, and to a page after its `start` for every session that asks. |
+| `prompt` | The fork's answer panel (8.2.10): `session`, and `prompt`, what the session asks now, or null when it asks nothing in the window: `{ kind: 'permission', id, agent, agentType, tool, summary, input, more, description, fields, unsandboxed, allow, always }` (`summary`: the command, the file or the address the tool acts on; `input`: a Bash command, else the whole input as JSON, at most 8,000 characters; `fields`: every other key of a Bash input, `{ key, value }`, the value as JSON unless a text, each at most 2,000 characters, as is `description`; `more`: how many characters were cut, of all of them; `unsandboxed`: a Bash input with `dangerouslyDisableSandbox: true`; `allow`: false when `more` is above 0; `always`: the rules Allow always adds, each in words, `[]` for none, and `[]` when one is of a kind not described exactly or `allow` is false) or `{ kind: 'question', id, agent, agentType, questions }` (each `{ question, header, multiSelect, options: [{ label, description }] }`). Sent to every page on each change, and to a page after its `start` for every session that asks. |
 | `notify` | `sessionId`, `title` (the row's, sanitised), `reason` (the kind: `asks`, `ended` or `finished`, 12.4; the page writes the words), `detail` (the row's attention detail, else null) (13). |
 | `notice` | `kind` (`keepalive-lost`, `keepalive-back`, `gap`, `newer-keeper`, `input-full`, `tick-failed`, `restore-progress`), `term` (the terminal a `gap`, `newer-keeper` or `input-full` notice concerns; null for the others), `text`. `tick-failed` ("skydeck could not refresh the list: <reason>; it tries again") is sent once when a tick fails (10.1) and not again until a tick has succeeded. `restore-progress`: one report line of a restore, sanitised, to every page, whoever asked for the restore (11.3, 12.7; stage C). |
 | `bye` | `reason` (5.5). |
@@ -2521,13 +2521,16 @@ watches is dropped.
 docs/plans/chat-view.md, unit 4. A session started in a window terminal runs with the window's
 `--settings` (11.2), so Claude Code sends each `PermissionRequest` (a tool call that needs a yes,
 and an AskUserQuestion) to `POST /hook/permission` and waits for the answer, up to 600 seconds.
-Claude Code shows its own dialog in the terminal at the same time, and either side can answer.
+For the main agent Claude Code shows its own dialog in the terminal at the same time, and either
+side can answer; for a subagent it shows its dialog only after the hook returned (checked on
+Claude Code 2.1.355), so a held subagent request has no dialog anywhere but the panel.
 This hook is separate from `bin/skydeck-hook`, which still never waits (design, principle 3).
 
 **The route** (`src/window/permission-hook.ts`) checks, in this order: the Host (8.2.1), the
-method, no `Origin`, the token (constant time), then reads the body, at most 10 MiB. A request of a
-session no running terminal of the window shows is answered `{}` at once: Claude Code then shows
-its own dialog as without the hook. ExitPlanMode is answered `{}` too, and so is a question the
+method, no `Origin`, no query string, the token in `Authorization: Bearer <token>` (constant time),
+then reads the body, at most 10 MiB. A request is held only while it can be answered here: a
+request of a session no running terminal of the window shows, or whose main chat no page watches
+(8.2.9), is answered `{}` at once, and Claude Code then shows its own dialog as without the hook. ExitPlanMode is answered `{}` too, and so is a question the
 panel cannot show. Every other request is held in memory (`src/window/prompts.ts`) under a random
 id of 8 bytes, and its session's `prompt` (8.2.3) goes to every page. A session shows its oldest
 held request.
@@ -2536,14 +2539,21 @@ held request.
 "decision": … } }`, the decision one of:
 
 - Allow: `{ "behavior": "allow" }`;
-- Allow always: `{ "behavior": "allow", "updatedPermissions": [<every rule Claude offered>] }`;
+- Allow always: `{ "behavior": "allow", "updatedPermissions": [<every rule Claude offered>] }`,
+  offered only when every suggestion is of a kind the panel describes exactly (`addRules` with
+  `allow`, `deny` or `ask` and named tools, `addDirectories`, `setMode` to a known mode, each to a
+  known destination); any other kind (`replaceRules`, `removeRules`, `removeDirectories`, …)
+  leaves only Allow and Deny;
 - Deny: `{ "behavior": "deny", "message": "The user denied this tool call", "interrupt": true }`
   (Claude Code shows `Interrupted`, not the message);
 - the answers of an AskUserQuestion: `{ "behavior": "allow", "updatedInput": { …the tool's input,
   "answers": { <question>: <labels and the own answer, joined by ", "> }, "annotations": {
   <question>: { "notes": <note> } } } }`, `annotations` only for questions with a note.
 
-Nothing is ever allowed without the user's act.
+Nothing is ever allowed without the user's act, and nothing the user did not see: the page is
+sent every field of the input the decision covers (`prompt`, 8.2.3), and when any of it had to be
+cut the panel offers no Allow and the server refuses one; the user then denies, or leaves it to
+the terminal (`terminal`, answered `{}`).
 
 **Release.** A held request is answered `{}` (Claude Code keeps its own dialog), or dropped when
 Claude Code closed the connection, for one of these reasons, each one log line
@@ -2554,10 +2564,16 @@ Claude Code closed the connection, for one of these reasons, each one log line
 | `answered` | the page's `answer` was sent to Claude Code. |
 | `newer` | a new request of the same session and agent came. |
 | `terminal` | no running terminal of the window shows the session any more. |
+| `unwatched` | the last page that watched the session's main chat stopped (the chat hidden or switched, the page closed). |
+| `to-terminal` | the user chose Answer in the terminal. |
 | `not-waiting` | a request of the main agent while the session's live status is not `waiting` for 3 seconds after it was, or for 10 seconds if it never was: the user answered in the terminal. A subagent's request is not released so: its session's file says busy while it waits. |
 | `expired` | 630 seconds after it came, 30 more than Claude Code waits. |
 | `stopping` | the server stops; every held request is answered `{}` before the port closes. |
-| `cancelled` | Claude Code closed the connection (the user pressed Esc or answered in the terminal, or Claude Code ended). Nothing is sent. |
+| `cancelled` | Claude Code closed the connection (the user pressed Esc in the terminal, or Claude Code ended). Nothing is sent. |
+
+A yes in the terminal does not close the connection (Claude Code 2.1.355): the request is released
+as `not-waiting`, and a reply sent before that is ignored by Claude Code. Each request has its own
+connection, so a late reply can never answer a later request.
 
 The text of a request (the question, the tool's input) exists only in the server's memory and in
 the pages: it is never stored, spooled, logged or written to a file (design, principle 4). The log
@@ -4766,16 +4782,25 @@ nothing; `ls` is unchanged.
   session asks something through the hook (8.2.10) and its chat shows. Its title is
   `Allow <tool>?` for a permission, with the command, file or address the tool acts on in a code
   block, the rest of the input under it (`… <n> more characters, not shown` when cut), the tool's
-  description and, for a subagent, `asked by <agent type>`; its buttons are Allow, Allow always
-  (only when Claude offers a rule, which a line under the buttons says in words) and Deny. For an
+  description, every other field of a Bash input as a labelled line, `Runs outside the sandbox`
+  in red for one with `dangerouslyDisableSandbox`, and, for a subagent, `asked by <agent type>`;
+  its buttons are Allow, Allow always (only when every rule Claude offers is described exactly,
+  which a line under the buttons says in words) and Deny. When anything was cut the line says
+  `… <n> more characters, not shown. Answer it in the terminal to see it all.` and the buttons are
+  Deny and Answer in the terminal. For an
   AskUserQuestion each question shows as a group of radio buttons (one choice) or check boxes
   (several), with `Your own answer` and `Note to Claude (optional)` fields, and the buttons Submit
   and Deny. The page sends one `answer` act (8.2.3), shows `Sending…` and then `Answered. Claude
   goes on.`, or `The answer did not go: <the server's words>.`, or `The connection dropped during
   the answer. Look at the terminal.`. What is picked or typed is kept in memory per prompt while
-  the page is open, never in `localStorage`. The keyboard goes to the panel when a prompt comes
-  only while the chat had it, and while the panel has it the page's keys leave it alone. Claude
-  Code's own dialog stays in the terminal; an answer there releases the panel (8.2.10).
+  the page is open, never in `localStorage`. When a new prompt comes while the chat has the
+  keyboard (the composer too), the keyboard goes to the panel itself, never to a button, so a key
+  already held answers nothing; Allow, Allow always and Submit stay off for 500 ms after each new
+  prompt, also against a click meant for the one it replaced. While the panel has the keyboard
+  the page's keys leave it alone. For the
+  main agent Claude Code's own dialog stays in the terminal; an answer there releases the panel
+  (8.2.10). The panel shows only while the chat watches the session: hiding the chat leaves the
+  request to the terminal.
 - **The composer** (the fork, unit 3), under the chat in `#chat`, shown only while the chat shows:
   one text box that types a prompt into the session's terminal with `act send` (8.2.3). Enter sends,
   Shift+Enter adds a line (the page does not cancel it here, as it does in the terminal), and an
@@ -4785,8 +4810,9 @@ nothing; `ls` is unchanged.
   Otherwise it is off, and one line over it says why: `This session runs outside the window. Type in
   its own terminal.` (7.9: such a session cannot be typed into), `This session is not running.
   Resume it first.`, `This session has ended.`, `The terminal is not ready yet.`, `Claude waits for
-  an answer. Answer it in the terminal.`, and while the answer panel shows `Claude asks
-  something. Answer it above, or in the terminal.`. When the box turns off while it has the keyboard, the
+  an answer. Answer it in the terminal.`; while the answer panel shows, only the placeholder says
+  it (no line over the box): `Claude asks something. Answer it above, or in the terminal.`, or for
+  a subagent, whose terminal shows no dialog yet, `A subagent asks something. Answer it above.`. When the box turns off while it has the keyboard, the
   keyboard goes to the chat's scroll box. The server decides again at each send, from what the
   terminal shows (8.2.3: only into Claude Code's empty input box, Enter only once it shows the
   text); a refusal shows as `The message did not go: <its words>.` in red over the box, a text
@@ -6499,8 +6525,10 @@ Every request the command line makes goes over a unix socket instead (8.3). So:
   address in its history (and sync it, check W13): by then the token is used or given up.
 - **The hook's token** (the fork, 8.2.10): 32 random bytes as hexadecimal in
   `<dataDir>/permission-hook-token`, mode 600, kept across restarts. It reaches Claude Code only
-  through the settings file (mode 600), never a command line: `--settings` names the file. It is
-  compared in constant time before a body is read. It is never logged, stored in the store, shown
+  through the settings file (mode 600), never a command line: `--settings` names the file, and
+  the hook sends it in an `Authorization: Bearer` header, never in the address (Claude Code's
+  debug and hook-error logs may print an address); a request with a query string is refused. It
+  is compared in constant time before a body is read. It is never logged, stored in the store, shown
   in `show`, `ls --json`, a resume command or the page. Who reads the file can answer a held
   request, as the user of the account can type into the terminal.
 - **The remaining exposure, accepted.** Inside WSL the command line of the interop process that
