@@ -664,7 +664,7 @@ describe('the colours of Mistral Dark and Gruvbox Material (light and dark)', ()
       '--card-edge': '#d5c4a1',
       '--text': '#654735',
       '--dim': '#6f6155',
-      '--faint': '#a89984',
+      '--faint': '#928374',
       '--sel': '#e8eac6',
       '--selline': '#66722b',
       '--accent': '#66722b',
