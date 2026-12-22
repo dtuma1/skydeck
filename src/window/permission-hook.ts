@@ -66,6 +66,25 @@ export function hookSettingsJson(port: number, token: string): string {
   return `${JSON.stringify({ hooks: { PermissionRequest: [hookGroup(port, token)] } })}\n`;
 }
 
+/** Replaces `path` with a 0600 file through a rename: a symbolic link there is replaced, never followed. */
+function writePrivate(files: Files, path: string, text: string): void {
+  const temp = files.createTempBeside(path, text, 0o600);
+  try {
+    files.rename(temp, path);
+  } catch (error) {
+    files.remove(temp);
+    throw error;
+  }
+}
+
+/** Makes `dir` a directory only its owner reaches (0700); a symbolic link or a file there is refused. */
+function privateDir(files: Files, dir: string): void {
+  files.mkdirp(dir, 0o700);
+  const info = files.lstat(dir);
+  if (info?.kind !== 'dir') throw new Error(`${dir} is not a directory`);
+  if ((info.mode & 0o077) !== 0) files.chmod(dir, 0o700);
+}
+
 /** Writes the settings file (mode 0600) unless it holds them already. */
 export function writeHookSettings(files: Files, path: string, port: number, token: string): void {
   const text = hookSettingsJson(port, token);
@@ -74,8 +93,7 @@ export function writeHookSettings(files: Files, path: string, port: number, toke
     throw new Error(`${path} is not a regular file; remove it and start the window again`);
   }
   if (info !== null && info.mode === 0o600 && files.readText(path) === text) return;
-  files.writeText(path, text, 0o600);
-  files.chmod(path, 0o600);
+  writePrivate(files, path, text);
 }
 
 export interface LaunchSettingsDeps {
@@ -120,9 +138,9 @@ export function createLaunchSettings(deps: LaunchSettingsDeps): LaunchSettings {
       }
       const copy = posix.join(dir, `${term}.json`);
       try {
-        files.mkdirp(dir, 0o700);
-        files.writeText(posix.join(dir, `${term}.flag`), user, 0o600);
-        files.writeText(copy, `${JSON.stringify(merged)}\n`, 0o600);
+        privateDir(files, dir);
+        writePrivate(files, posix.join(dir, `${term}.flag`), user);
+        writePrivate(files, copy, `${JSON.stringify(merged)}\n`);
       } catch {
         deps.log(`terminal ${term}: its --settings with the permission hook was not written`);
         return [...argv];

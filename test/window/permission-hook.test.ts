@@ -1,8 +1,17 @@
 import assert from 'node:assert/strict';
-import { lstatSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, request } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 
@@ -189,6 +198,35 @@ describe('the command a window terminal starts', () => {
     }
     assert.equal(logs.length, 4);
     assert.ok(logs.every((line) => !line.includes('nowhere')));
+  });
+
+  test('the copies never follow a link: a linked folder is refused, a linked file replaced', (t) => {
+    const { settings, dir, home, logs } = rig(t);
+    const outside = join(home, 'outside');
+    mkdirSync(outside);
+    mkdirSync(dirname(dir), { recursive: true });
+    symlinkSync(outside, dir);
+    const argv = ['claude', '--settings', '{}'];
+    assert.deepEqual(settings.argvFor(argv, '/w', 't1'), argv);
+    assert.deepEqual(readdirSync(outside), []);
+    assert.equal(logs.length, 1);
+
+    unlinkSync(dir);
+    mkdirSync(dir, { mode: 0o755 });
+    chmodSync(dir, 0o755);
+    const victim = join(outside, 'victim');
+    writeFileSync(victim, 'keep');
+    symlinkSync(victim, join(dir, 't1.json'));
+    symlinkSync(victim, join(dir, 't1.flag'));
+    assert.deepEqual(settings.argvFor(argv, '/w', 't1'), [
+      'claude',
+      '--settings',
+      join(dir, 't1.json'),
+    ]);
+    assert.equal(readFileSync(victim, 'utf8'), 'keep');
+    assert.equal(lstatSync(join(dir, 't1.json')).isFile(), true);
+    assert.equal(lstatSync(join(dir, 't1.flag')).isFile(), true);
+    assert.equal(mode(dir), 0o700);
   });
 
   test('sweep: the copies of terminals that are gone', (t) => {
