@@ -6583,6 +6583,25 @@ lasting control of the window's profile — has a recovery. It cannot be closed 
 between Edge and the server, which this design does not have. Processes of the user's own account
 are no concern here (15.1); this is the second small door for other accounts.
 
+**The answer panel's hook (the fork, 8.2.10), accepted.** A session started in a window terminal
+outlives the server (a restart, an update, a crash: 16.5, 7.1), and while no server listens it
+still posts each `PermissionRequest` to `http://127.0.0.1:<port>/hook/permission`. A program of
+another account that listens on that port inside WSL then gets, for each tool call that needs a
+yes, the tool's input (the command, a Write's whole content) and the hook's token, and its reply
+is Claude Code's decision: it can allow the call, or allow always with rules of its choosing (a
+`setMode` to `bypassPermissions` lets the session run every later tool without asking). The token
+it learns lets it post requests to the real server, which only shows them in the panel; it cannot
+answer one (an answer is a page's act, 8.2.2). The user sees nothing in the panel; the terminal
+shows no dialog for a call that program allowed. So it takes an account in the distribution that
+binds this one port while the server is down, at the moment a session asks; the token is renewed
+by removing `<dataDir>/permission-hook-token` and starting the window again (sessions started
+before then get `403` and show Claude Code's own dialog). It cannot be closed by taking the hook
+back at a stop: Claude Code reads the `--settings` file once, at start (checked on Claude Code
+2.1.355, 2026-12-22: the file rewritten through a rename, rewritten in place, and emptied to `{}`
+— the hook still went to the first address; `/hooks` lists it as `[Startup]`). A way to close it,
+not taken: a `command` hook that reaches the server through a socket in the runtime directory
+(mode 700, 4.2), so that only the user's account can answer.
+
 ### 15.4 What a program in a terminal can do to the page
 
 A program's output is untrusted (it may print a hostile file):
