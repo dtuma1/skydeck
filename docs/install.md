@@ -559,7 +559,9 @@ window** — `Keep WSL running` (`window.keepAlive`; it counts `after a restart`
 `skydeck window --restart`), `Typed commands start sessions in` (`terminal`), `Copy on select` (`window.copyOnSelect`, "Keys" in "Using
 the window"), `Shell startup file hint` (`window.envHint`, "When a shell startup file changed"
 below), `Tell sessions about skydeck doctor` (`window.sessionHint`) and `New sessions start in`
-(`window.newDir`; saved as `Ticket address` is, empty is none) — and **Updates** —
+(`window.newDir`; saved as `Ticket address` is, empty is none), `New sessions’ permission mode`
+(`window.newMode`) and `New sessions’ model` (`window.newModel`), both `Claude’s default` unless
+you pick one — and **Updates** —
 `Check for updates` (`window.updateCheck`: `Off`, `Every 15
 minutes`, `Every hour`, `Every day`), with the last check and `Check now` under it ("The window says when there
 is one", in "Updating"). A value the file's rules refuse is refused beside it in their words
@@ -971,6 +973,8 @@ In `config.json` ("Configuration" above), all optional; "In the window" and "App
 | `window.envHint` | `"on"` | change, first | at once | `"on"`: the window shows a bar when a startup file of your login shell changed after the window's server took its environment, and says how to apply the change ("When a shell startup file changed" above). `"off"`: no bar, and the window does not look. `skydeck doctor`'s line does not follow it. `"on"` or `"off"`; anything else: `<file>: "window.envHint" must be "on" or "off"`. |
 | `window.sessionHint` | `"on"` | change, first | at the next session or shell started in the window; a running one keeps what it got | `"on"`: a session that starts in a terminal of the window (a first start, a resume, after `/clear`, after a compaction) is told, in one line of context, that its environment is a copy taken when the window's server started and that `skydeck doctor` says why a command fails only there. skydeck starts the window's programs and shells with `SKYDECK_WINDOW=1` for it. `"off"`: they get `SKYDECK_WINDOW=quiet`, and a session is told nothing. A session in any other terminal is never told. It needs the hook entry `skydeck install` writes now. `"on"` or `"off"`; anything else: `<file>: "window.sessionHint" must be "on" or "off"`. |
 | `window.newDir` | `null` | change, first | at once, from the next new form | The directory the window's new form (Ctrl+Shift+N, `+ New`) always starts with, whichever session is selected; you can still pick or type another there. `null`: the selected session's directory, else the most recent one. An absolute path (`~/` is not expanded); anything else: `<file>: "window.newDir" must be an absolute path or null`. Settings also refuses a directory that does not exist (`the directory <dir> does not exist`); one removed later is still put into the form, and Start says it does not exist. |
+| `window.newMode` | `null` | change, first | at once, from the next new form | The permission mode the window's new form (Ctrl+Shift+N, `+ New`) starts with; you can pick another there for one session. Start then runs `claude --permission-mode <mode>`, unless the form's flags field holds `--permission-mode` or `--dangerously-skip-permissions`: the field wins. `null`: `Claude’s default`, no flag. `"manual"` (ask before each action), `"acceptEdits"`, `"plan"`, `"auto"`, `"dontAsk"` or `"bypassPermissions"` (Allow everything: every tool runs without asking you, and the answer panel shows no permission prompts; use it with care, and Claude Code asks you once to accept it). Anything else: `<file>: "window.newMode" must be null, "manual", "acceptEdits", "plan", "auto", "dontAsk" or "bypassPermissions"`. `skydeck new` in a terminal does not use it. |
+| `window.newModel` | `null` | change, first | at once, from the next new form | The model the window's new form starts with, as `--model <alias>`; the form's own `--model` flag wins. `null`: `Claude’s default`, no flag. `"fable"`, `"opus"`, `"sonnet"`, `"haiku"` or `"opusplan"` (Opus in plan mode, Sonnet otherwise); anything else: `<file>: "window.newModel" must be null, "fable", "opus", "sonnet", "haiku" or "opusplan"`. `skydeck new` in a terminal does not use it. |
 | `window.icon` | `"blue"` | change, first | at once in the window; the taskbar button may need the window opened anew | The window's icon, in its title bar and taskbar button: `"blue"`, the blue-to-violet cloud, or `"ember"`, the same drawing in orange. `"blue"` or `"ember"`; anything else: `<file>: "window.icon" must be "blue" or "ember"`. |
 
 With `"terminal": "window"` (stage C) the commands start their sessions in the window too:
@@ -1096,7 +1100,11 @@ effect.
 - **A new session**: Ctrl+Shift+N (in a browser tab the browser keeps Ctrl+Shift+N for itself:
   use the `+ New` button there; or `new` in the quick switcher, Ctrl+Shift+P), with its directory
   (the one `New sessions start in` names in Settings, when it is set; else the selected session's),
-  label, group and `claude` flags. Flags you use often can be favourites: the ★ at the end of the
+  label, group, permission mode and model (both start with what Settings names, else `Claude’s
+  default`; a line warns while `Allow everything` is picked) and `claude` flags. A
+  `--permission-mode` (or `--dangerously-skip-permissions`) or `--model` in the flags field wins
+  over the choice of the same kind. A resume passes the mode and model a session started with on
+  again, as its other flags. Flags you use often can be favourites: the ★ at the end of the
   flags field saves what you typed there, and each favourite is a chip under the field — a click
   adds its flags to the field, a second click takes them out, and its × (on hover) removes it, with
   `Undo` in the form's line next to Start. skydeck keeps them in its database, so every window and

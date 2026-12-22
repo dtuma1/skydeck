@@ -2256,7 +2256,7 @@ Page → server (after `hello` and `start`, 8.2.2):
 | `act` kind | Fields | Effect |
 |---|---|---|
 | `resume` | `sessionId`, `cols`, `rows`, and optional `flags` (the resume card's `Other flags…` field's text as typed, issue #188) | 11.3; the size is the new terminal's first size (8.2.6). With `flags` the server splits it by 12.6's rule, as `new`'s, and resumes with those flags in place of the recorded ones, checked as design 7.6 "Other flags" says (`new`'s refusals, and the flags only a new session takes); a refusal is the result's error, nothing started, no lock taken. Without it, the resume is the plain one. |
-| `new` | `dir`, `label`, `group`, `flags` (the text as typed), `cols`, `rows` | 11.3; the server splits `flags` by 12.6's rule and checks them as `skydeck new` does (design 7.7). |
+| `new` | `dir`, `label`, `group`, `flags` (the text as typed), `cols`, `rows`, and optional `mode` and `model` (the form's two choices: null, or one value of 12.6's fixed lists) | 11.3; the server splits `flags` by 12.6's rule, puts `--permission-mode <mode>` and `--model <model>` in front of them unless the flags hold a flag of the same kind (12.6), and checks them as `skydeck new` does (design 7.7). A `mode` or `model` not in its list refuses the whole message. |
 | `restore` | `sessionIds` (1 to 1,000 distinct session ids) | 12.7, 11.3. The result comes at once: `ok` with no lines and no `sessionId` once the run has begun (a restore selects nothing, 12.7; its lines come as `notice restore-progress`), else the refusal as the result's error — `a restore is already running; wait until it has finished`, after the server's stop has begun `the window's server is stopping`, or the line of a run that cannot begin (plan C6). |
 | `label`, `group` | `sessionId`, `text` (empty clears) | 12.5. |
 | `note` | `sessionId`, `text`, `base` (the note the edit started from) | 12.5. |
@@ -4673,14 +4673,30 @@ nothing; `ls` is unchanged.
   the list does not show while a terminal of the window shows it (12.9) —, else to the most recent
   one, or a typed absolute path; a `window.newDir` that no longer exists is shown all the same, and
   Start's refusal says so, as for a typed one),
-  the label, the group and extra flags. A label or group left empty, or holding only white space,
+  the label, the group, the **Permission mode** and the **Model**, and extra flags. A label or group left empty, or holding only white space,
   is none (ruled by the plan owner, review of plan task 32: `skydeck new --label ' '` is refused,
   a blank form field is not). A label that starts with a ticket key gives the group
   through `groupPattern` (design 7.1) unless a group is typed. Flags are words separated by
   any whitespace (spaces, tabs, line breaks, the no-break space of a pasted text: nothing can hide
   inside one word);
   `'…'` and `"…"` group words (no escapes, no variables); a NUL is refused (no program can be given
-  it); design 7.7's refusals apply. It starts in
+  it); design 7.7's refusals apply. Permission mode and Model (the fork owner's request of
+  22-12-2026) are two choices of fixed lists, each `Claude’s default` first: the modes of
+  `claude --permission-mode` (2.1.355: `manual`, `acceptEdits`, `plan`, `auto`, `dontAsk`,
+  `bypassPermissions`, the last shown as `Allow everything (bypass permissions)`) and the aliases
+  of `--model` (`fable`, `opus`, `sonnet`, `haiku`, `opusplan`). They start with
+  `window.newMode` and `window.newModel` (16.4, Settings 12.13), else `Claude’s default`; a
+  choice changed in the form counts for that session only. A pick other than `Claude’s default`
+  becomes `--permission-mode <mode>` or `--model <alias>` in front of the form's flags (`act new`'s
+  `mode` and `model`, 8.2.3; the server checks them against the same lists). A flag of the same
+  kind in the flags field wins, and the pick is then left out: `--permission-mode` or
+  `--dangerously-skip-permissions` for the mode, `--model` for the model (so a favourite such as
+  `--model sonnet` keeps working). While `Allow everything` is picked, a line under the choice
+  says that Claude runs every tool without asking and the answer panel shows no permission prompts.
+  The first session Claude Code starts in that mode shows its own warning dialog, to accept in the
+  terminal; skydeck does not skip it. The flags are recorded as every start's flags are (design 7.6), so
+  a resume passes them on; a resume never adds the settings' mode or model. `skydeck new` on the
+  command line does not use the two settings. It starts in
   the window (11.3). Esc in the form closes it: the form is the page's own, not the terminal's
   (12.9; accepted by the plan owner, review of plan task 26).
   **Favourite flags** (follow-up F15): a ★ at the end of the
@@ -5939,8 +5955,9 @@ pixels):
 Follow-up F36 (issue #164; the owner's two decisions of 2026-11-20: "plain values only" — a program
 skydeck runs, a folder skydeck or Edge reads (`claudeHome`, `window.profileDir`) and the port are
 shown and changed in the file only, since a page should not be able to tell skydeck which program
-to run or which files to read; `window.newDir`, a folder skydeck reads nothing in, is the one
-exception, accepted by the fork owner on 22-12-2026 (15.1) — and "at once where possible" — a change takes
+to run or which files to read; `window.newDir`, a folder skydeck reads nothing in, and
+`window.newMode` and `window.newModel`, two flags of `claude` from fixed lists, are the exceptions,
+accepted by the fork owner on 22-12-2026 (15.1) — and "at once where possible" — a change takes
 effect at once where that is safe, one that cannot says so, and nothing restarts by itself).
 skydeck's settings are `config.json`'s keys (16.4, design 9.1); the settings screen shows every one
 of them and changes the plain ones, one at a time, through the server. `doctor`, every command and
@@ -5980,7 +5997,10 @@ screen's describe Advanced, which keeps F36's screen whole.
     issue #236, `Tell sessions about skydeck doctor` (`window.sessionHint`: a switch, on `on`, off
     `off`; hint `One line of context when a session starts in the window.`, 7.4: when and how a
     session is told) and `New sessions start in` (`window.newDir`: a text, empty is null; hint `An
-    absolute path. Empty: the selected or latest session’s.`, 12.6).
+    absolute path. Empty: the selected or latest session’s.`, 12.6) and `New sessions’ permission
+    mode` (`window.newMode`: a choice, `Claude’s default` first, which is null, then the modes in
+    plain words, 12.6; hint `Allow everything skips every permission prompt.`) and `New sessions’
+    model` (`window.newModel`: a choice, `Claude’s default` first, then the aliases).
   - **Updates** (follow-up F38): `Check for updates` (`window.updateCheck`: a choice, `Off`,
     `Every 15 minutes`, `Every hour`, `Every day`, the server's order), then the group's extra
     block, the last check and `Check now` (the bullet Updates below).
@@ -6047,17 +6067,20 @@ screen's describe Advanced, which keeps F36's screen whole.
   its kind, its meaning, its control and when a change applies; the default is the configuration's
   own. Changed in the window, each in a control that fits it — a number field, a text field (an
   empty one is null for `ticketUrl`, `wezterm.domain` and `window.newDir`), a choice of exactly the values the file
-  takes, from issue #184 a switch for a key that is `true` or `false` —, in Advanced with `Save`
+  takes (for a key that may be null, first an empty choice that is null: `window.newMode`,
+  `window.newModel`), from issue #184 a switch for a key that is `true` or `false` —, in Advanced with `Save`
   and `Default`: `terminal`, `wezterm.domain`, `groupPattern`,
   `firstRunDoneAfterDays`, `prRefreshMinutes`, `restoreBatch`, `restoreMinFreeMb`,
   `restoreStartTimeoutSeconds`, `ticketUrl`, `ticketRefreshMinutes`, `window.keepAlive`,
   `window.links`, `window.updateCheck`, `window.copyOnSelect`, `window.webAddresses`,
-  `window.envHint`, `window.sessionHint`, `window.newDir`, `window.icon` (from F39
+  `window.envHint`, `window.sessionHint`, `window.newDir`, `window.newMode`, `window.newModel`,
+  `window.icon` (from F39
   `terminal`, `ticketUrl`, `window.keepAlive` and `window.links` are on the short screen instead,
   saved as they are picked, from F38 `window.updateCheck`, in its group Updates, from issue #184
   `window.copyOnSelect`, in The window, and `window.webAddresses`, in Links, from issue #234
   `window.envHint`, in The window, from issue #236 `window.sessionHint`, in The window, and
-  `window.newDir`, in The window, and from the fork's Ember icon `window.icon`, in Appearance:
+  `window.newDir`, `window.newMode` and `window.newModel`, in The window, and from the fork's
+  Ember icon `window.icon`, in Appearance:
   Advanced holds 14).
   Shown only, its value as text and `names a program: it is changed in the file only` (`names a
   folder`, `is the window's port`): `claudeHome`, `claudeCommand`, `ticketStatus`, `window.port`,
@@ -6074,8 +6097,8 @@ screen's describe Advanced, which keeps F36's screen whole.
   `window.webAddresses` (the next program a window terminal starts, 7.4; a running one keeps its
   environment), `window.envHint` (a check at once, 5.2: `off` takes a shown bar away from every
   page, `on` looks again), `window.sessionHint` (the next program a window terminal starts and the
-  next session's shell, 7.4; a running one keeps the value it got), `window.newDir` (every page's
-  next list, and with it the next new form, 12.6), `window.icon` (every page's next list, which
+  next session's shell, 7.4; a running one keeps the value it got), `window.newDir`, `window.newMode`
+  and `window.newModel` (every page's next list, and with it the next new form, 12.6), `window.icon` (every page's next list, which
   sets its icon link, and the next request of `/`, the manifest or `/favicon.ico`, 12.12). After the
   window restarts: `window.keepAlive` — the
   keep-alive is made from it at the server's start (6.1), and one that runs keeps running until the
@@ -6549,6 +6572,15 @@ Every request the command line makes goes over a unix socket instead (8.3). So:
   `window.newDir` only fills in the New form's directory field (12.6): skydeck reads nothing in
   that folder, and a proven connection can already start a session in any folder with `new`
   (the fork owner's exception to "plain values only", 22-12-2026, 12.13).
+  `window.newMode` and `window.newModel` are flags of the program skydeck runs, so "plain values
+  only" would keep them in the file; the fork owner asked for them on 22-12-2026 (12.13). They only
+  preselect the New form's two choices (12.6), from fixed lists that `parseConfig` and `act new`
+  check, so a page names no program, no path and no free text through them; and a proven
+  connection can already start a session with any flags through the form's flags field. The risk is
+  `bypassPermissions` as the default: every session started from the form then runs every tool
+  without a prompt, including tools a prompt injection asks for. It stays allowed, since the owner
+  asked for "allow everything", and both Settings (the hint) and the form (the choice's words and
+  a warning line while it is picked) say so.
   `window.icon` only picks which of two committed folders the page's icon files come from (12.12).
   From follow-up F38 a proven connection can also make the server fetch skydeck's own checkout's
   remote (`act update-check`; one check at a time, a second request joins it) and make it look at
@@ -6835,6 +6867,8 @@ New keys, all optional:
 | `window.envHint` | `"on"` | Issue #234. `"on"`: the window shows a bar when a startup file of the user's login shell was modified after the window's server took its environment, and says how to apply the change (5.2); `"off"`: no bar, and the window makes no check for it (`doctor`'s line, 16.3, does not follow the setting). Read at each check, and a change in the settings screen checks at once: `off` takes a shown bar away, `on` looks again (12.13). `"on"` or `"off"` only: `<file>: "window.envHint" must be "on" or "off"`. |
 | `window.sessionHint` | `"on"` | Issue #236. `"on"`: a program a window terminal starts and a session's shell get `SKYDECK_WINDOW=1`, so that the hook gives a session that starts there one constant line of context: its environment is a copy, and `skydeck doctor` says why a command fails only there (design.md 5.1); `"off"`: they get `SKYDECK_WINDOW=quiet`, and the hook says nothing (7.4). Read when a program or shell is started: one that runs keeps the value it got (12.13). The line reaches a session only through the `SessionStart` command `skydeck install` writes now. `"on"` or `"off"` only: `<file>: "window.sessionHint" must be "on" or "off"`. |
 | `window.newDir` | `null` | The directory the window's new form always starts with (12.6), over the selected session's and the most recent one; another can still be picked or typed there. `null`: none. Every list carries the value the server uses, so a change in the settings screen applies to the next form (12.13). A folder the page may change, unlike `claudeHome` and `window.profileDir`: the form already starts a session in any directory it is given, and skydeck reads nothing in it. `null` or an absolute path (`~/` is not expanded, as in the form): `<file>: "window.newDir" must be an absolute path or null`; the settings screen also refuses one that is not an existing directory, in the form's words (`the directory <dir> does not exist`), while a hand edit is taken as it is. |
+| `window.newMode` | `null` | The fork owner's request (22-12-2026). The permission mode the window's new form starts with (12.6): it passes `--permission-mode <mode>` unless the form's choice or flags say otherwise. `null`: `Claude’s default`, no flag. Every list carries the value the server uses, so a change in the settings screen applies to the next form (12.13). `"bypassPermissions"` runs every tool of every session started from the form without asking (15.1). `null`, `"manual"`, `"acceptEdits"`, `"plan"`, `"auto"`, `"dontAsk"` or `"bypassPermissions"` only: `<file>: "window.newMode" must be null, "manual", "acceptEdits", "plan", "auto", "dontAsk" or "bypassPermissions"`. `skydeck new` does not use it. |
+| `window.newModel` | `null` | The fork owner's request (22-12-2026). The model the window's new form starts with (12.6), as `--model <alias>`. `null`: `Claude’s default`, no flag. Read as `window.newMode` is. `null`, `"fable"`, `"opus"`, `"sonnet"`, `"haiku"` or `"opusplan"` only: `<file>: "window.newModel" must be null, "fable", "opus", "sonnet", "haiku" or "opusplan"`. `skydeck new` does not use it. |
 | `window.icon` | `"blue"` | The fork's Ember icon (22-12-2026). Which picture the page's icon files are drawn from (12.12): `"blue"`, `web/icons/`, or `"ember"`, the orange one, `web/icons/ember/`. The server names that folder in `/`, `/manifest.webmanifest` and `/favicon.ico` at each request, and every list carries the running icon's favicon path, so a change in the settings screen applies at once (12.13); the taskbar button may keep the old icon until the window is opened anew (W3). `"blue"` or `"ember"` only: `<file>: "window.icon" must be "blue" or "ember"`. |
 | `ticketUrl` | `null` | The details ruled by the lead. The address of a ticket, with `{key}` where its key goes (`"https://example.atlassian.net/browse/{key}"`): the group chip of the window's header opens it, and `skydeck show` prints it (12.5). `null`: no link. Accepted only with `{key}` exactly once, at most 2,048 characters, no white space, control character, `"` or backslash, and only when the URL parser, given two different keys in place of `{key}`, reads both as `http` or `https` without a user name or password (`skydeck show` would print it, and Edge's command line would carry it) and with the same host (a host the key went into would differ), and with no `%`, or `%` with one hex digit, right before `{key}` (a key would finish that escape): where the key stands among the address's parts is the parser's to decide, not the text's (`https:///{key}/x` and `https:{key}` are read with the key as the host, `https://{key}.example.net/` with it in the host, `https:///{key}@h/x` with it as the user name: all refused). Anything else is refused as every key of the file is: `<file>: "ticketUrl" must be null or an http or https address with {key} once, after its host`. |
 | `ticketStatus` | `[]` | Follow-up F19; the details ruled by the lead. The programs that read a ticket's status (12.5): a list of at most 8 rules, each exactly `{ "match": "<the start of an address>", "command": ["<program>", "<argument>", …] }`; the first rule whose `match` is the start of a ticket's address takes it, before GitHub's own reading of an issue's address. `match`: an `http` or `https` address, printable ASCII with no white space, at most 2,048 characters, with no user name or password, that starts with `<scheme>://<host>/` exactly as the URL parser writes them — scheme and host in lower case, a default port left out —, so that `https://tickets.example.com/` never takes `https://tickets.example.com.other.net/…` and a rule whose scheme or host could never match a stored address is refused instead of silently doing nothing (the rest of its path is not checked). `command`: 1 to 16 non-empty strings without control characters; `command[0]` is the program (a name on `PATH` or a path; a relative path is relative to the home directory), and in the other words every `{url}` becomes the address and every `{key}` the ticket's key (12.5; a rule whose command uses `{key}` is not run for an address that gives none); the program is run without a shell. No credential or token belongs in a rule: a program reads its secret from a file its owner keeps. Anything else is refused as every key of the file is, after `<file>: `: `"ticketStatus" must be a list of at most 8 rules`; `"ticketStatus[N]" must be an object with "match" and "command"`; `unknown key "ticketStatus[N].<key>"`; `"ticketStatus[N].match" must be the start of an http or https address, its scheme and host in lower case and followed by "/", at most 2,048 characters`; `"ticketStatus[N].command" must be a list of 1 to 16 non-empty strings without control characters`. Read at the server's start: after a change, `skydeck window --restart`. |
