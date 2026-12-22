@@ -55,7 +55,9 @@ export type RequestView =
       fields: { key: string; value: string }[];
       /** A Bash command that asks to run outside the sandbox. */
       unsandboxed: boolean;
-      /** False when anything was cut: Allow is not offered, the terminal shows it all. */
+      /** A shown text held a character that can hide or reorder text, written as `<U+XXXX>`. */
+      hidden: boolean;
+      /** False when anything was cut or hidden: Allow is not offered, the terminal shows it all. */
       allow: boolean;
       /** The rules Allow always would keep, one line each; empty: it is not offered. */
       always: string[];
@@ -142,6 +144,19 @@ function summaryOf(input: Json): string {
   return key === undefined ? '' : String(input[key]).split('\n')[0]!.slice(0, MAX_SUMMARY);
 }
 
+const HIDING = /(?![\n\t])[\p{Cc}\p{Cf}]/gu;
+const HIDES = new RegExp(HIDING.source, 'u');
+
+/**
+ * `text` with each character that can hide or reorder what a page shows (a control character but
+ * LF and tab, a format character such as a bidirectional control) written as `<U+XXXX>`.
+ */
+export const visibleText = (text: string): string =>
+  text.replace(
+    HIDING,
+    (c) => `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`,
+  );
+
 /** The most questions, and options of one question, a page's answer carries. */
 export const MAX_QUESTIONS = 16;
 export const MAX_OPTIONS = 64;
@@ -149,15 +164,19 @@ export const MAX_OPTIONS = 64;
 export const MAX_LABEL_BYTES = 4096;
 
 const utf8 = new TextEncoder();
+const hides = (value: unknown): boolean => isText(value) && HIDES.test(value);
 const isOption = (o: unknown): o is Json & { label: string } =>
   isRecord(o) &&
   isText(o['label']) &&
   o['label'].isWellFormed() &&
-  utf8.encode(o['label']).length <= MAX_LABEL_BYTES;
+  utf8.encode(o['label']).length <= MAX_LABEL_BYTES &&
+  !hides(o['label']) &&
+  !hides(o['description']);
 
 /**
  * The questions of an AskUserQuestion input; null when a page cannot answer every one of them in
- * full: a malformed question or option, a label twice, or more than a page's answer carries.
+ * full: a malformed question or option, a label twice, more than a page's answer carries, or a
+ * text with a character that can hide or reorder what is shown.
  */
 export function questionsOf(input: Json): PromptQuestion[] | null {
   const questions = input['questions'];
@@ -166,6 +185,7 @@ export function questionsOf(input: Json): PromptQuestion[] | null {
   const out: PromptQuestion[] = [];
   for (const q of questions) {
     if (!isRecord(q) || !isText(q['question']) || !Array.isArray(q['options'])) return null;
+    if (hides(q['question']) || hides(q['header'])) return null;
     const options: unknown[] = q['options'];
     if (options.length === 0 || options.length > MAX_OPTIONS || !options.every(isOption)) {
       return null;
@@ -188,7 +208,12 @@ export function questionsOf(input: Json): PromptQuestion[] | null {
 /** A value as a page shows it: a text as it is, anything else as JSON. */
 const shown = (value: unknown): string => (isText(value) ? value : JSON.stringify(value));
 
-function viewOf(tool: string, input: Json, suggestions: readonly Json[]): RequestView | null {
+function viewOf(
+  tool: string,
+  input: Json,
+  suggestions: readonly Json[],
+  agentType: string | null,
+): RequestView | null {
   if (tool === 'ExitPlanMode') return null;
   if (tool === 'AskUserQuestion') {
     const questions = questionsOf(input);
@@ -197,9 +222,14 @@ function viewOf(tool: string, input: Json, suggestions: readonly Json[]): Reques
   const { command, description, ...rest } = input;
   const bash = tool === 'Bash' && isText(command);
   let more = 0;
+  let hidden = agentType !== null && HIDES.test(agentType);
+  const seen = (text: string): string => {
+    hidden ||= HIDES.test(text);
+    return visibleText(text);
+  };
   const cut = (text: string, most: number): string => {
     more += Math.max(0, text.length - most);
-    return text.slice(0, most);
+    return seen(text.slice(0, most));
   };
   const full = bash ? command : JSON.stringify(input, null, 2);
   const shownInput = cut(full, MAX_INPUT);
@@ -211,18 +241,22 @@ function viewOf(tool: string, input: Json, suggestions: readonly Json[]): Reques
     : [];
   const shownDescription =
     bash && description !== undefined ? cut(shown(description), MAX_FIELD) : null;
-  const allow = more === 0;
+  const shownTool = seen(tool);
+  const summary = seen(summaryOf(input));
+  const always = alwaysOf(suggestions).map(seen);
+  const allow = more === 0 && !hidden;
   return {
     kind: 'permission',
-    tool,
-    summary: summaryOf(input),
+    tool: shownTool,
+    summary,
     input: shownInput,
     more,
     description: shownDescription,
     fields,
     unsandboxed: bash && rest['dangerouslyDisableSandbox'] === true,
+    hidden,
     allow,
-    always: allow ? alwaysOf(suggestions) : [],
+    always: allow ? always : [],
   };
 }
 
@@ -235,15 +269,16 @@ export function parsePermissionRequest(body: unknown): PermissionRequest | null 
   if (typeof session !== 'string' || !isSessionId(session)) return null;
   if (typeof tool !== 'string' || tool === '' || tool.length > 1024) return null;
   if (agent !== null && (typeof agent !== 'string' || !isAgentId(agent))) return null;
-  const agentType = body['agent_type'];
+  const typed = body['agent_type'];
+  const agentType = typeof typed === 'string' ? typed.slice(0, MAX_SUMMARY) : null;
   const input = isRecord(body['tool_input']) ? body['tool_input'] : {};
   const offered = body['permission_suggestions'];
   const suggestions = Array.isArray(offered) ? offered.filter(isRecord) : [];
   return {
     session,
     agent,
-    agentType: typeof agentType === 'string' ? agentType.slice(0, MAX_SUMMARY) : null,
-    view: viewOf(tool, input, suggestions),
+    agentType: agentType === null ? null : visibleText(agentType),
+    view: viewOf(tool, input, suggestions, agentType),
     raw: { input, suggestions },
   };
 }

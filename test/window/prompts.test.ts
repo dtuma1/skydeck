@@ -139,6 +139,7 @@ describe('the prompt a page gets', () => {
       description: 'List the files',
       fields: [],
       unsandboxed: false,
+      hidden: false,
       allow: true,
       always: ['always allow Bash(ls:*) (local settings)'],
     } satisfies PromptPayload);
@@ -171,11 +172,28 @@ describe('the prompt a page gets', () => {
     }
   });
 
+  test('a character that can hide what runs: shown as <U+XXXX>, and the server refuses Allow', () => {
+    const r = rig();
+    const id = r.hold({ ...BASH, input: { command: 'ls \u202e; rm -rf ~' }, suggestions: [RULE] });
+    const got = r.prompts.current(S1);
+    assert.ok(got?.kind === 'permission');
+    assert.equal(got.input, 'ls <U+202E>; rm -rf ~');
+    assert.deepEqual([got.hidden, got.allow, got.always], [true, false, []]);
+    for (const kind of ['allow', 'allow-always'] as const) {
+      assert.deepEqual(r.prompts.answer(S1, id, { kind }), {
+        ok: false,
+        error: ANSWER_REFUSALS.hidden,
+      });
+    }
+    assert.deepEqual(r.replies.get('r'), []);
+  });
+
   test('ExitPlanMode and a question it cannot show are answered {} at once', () => {
     const r = rig();
     for (const input of [
       { ...BASH, tool: 'ExitPlanMode', input: { plan: 'one' } },
       { ...ASK, input: { questions: [{ question: 'q', options: [] }] } },
+      { ...ASK, input: { questions: [{ question: 'q', options: [{ label: 'Yes\u202e' }] }] } },
     ]) {
       const got: HookReply[] = [];
       assert.equal(

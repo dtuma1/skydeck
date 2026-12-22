@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
+import { visibleText as serverVisibleText } from '../../src/claude/permission-request.ts';
 import type { PromptPayload, PromptQuestion } from '../../src/window/protocol.ts';
 import {
   agentLine,
@@ -9,8 +10,10 @@ import {
   emptyDraft,
   moreLine,
   pick,
+  shownPrompt,
   titleOf,
   typeOther,
+  visibleText,
 } from '../../web/answer-text.js';
 
 const ONE: PromptQuestion = {
@@ -35,6 +38,7 @@ const BASH = {
   description: null,
   fields: [],
   unsandboxed: false,
+  hidden: false,
   allow: true,
   always: [],
 } satisfies PromptPayload;
@@ -96,5 +100,28 @@ describe('a question’s draft', () => {
       { labels: [], other: 'XL', note: 'big' },
     ]);
     assert.equal(answersOf([ONE], [{ labels: ['Red'], other: 'Teal', note: '' }]), null);
+  });
+});
+
+describe('the characters that can hide or reorder text', () => {
+  test('the page writes each as <U+XXXX>, as the server does, for every code point', () => {
+    const differ: string[] = [];
+    for (let cp = 0; cp <= 0x10ffff; cp++) {
+      if (cp >= 0xd800 && cp <= 0xdfff) continue;
+      const c = String.fromCodePoint(cp);
+      if (visibleText(c) !== serverVisibleText(c)) differ.push(cp.toString(16));
+    }
+    assert.deepEqual(differ, []);
+    assert.equal(visibleText('a\u202eb\tc\nd\u{e0001}'), 'a<U+202E>b\tc\nd<U+E0001>');
+  });
+
+  test('shownPrompt: a permission with one offers no Allow, whatever the server said', () => {
+    const got = shownPrompt({ ...BASH, input: 'ls \u2067x', always: ['r'] });
+    assert.ok(got.kind === 'permission');
+    assert.deepEqual(
+      [got.input, got.hidden, got.allow, got.always],
+      ['ls <U+2067>x', true, false, []],
+    );
+    assert.deepEqual(shownPrompt(BASH), BASH);
   });
 });

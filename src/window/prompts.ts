@@ -40,6 +40,7 @@ export const ANSWER_REFUSALS = {
   stale: 'Claude no longer asks this; look at the terminal',
   noRule: 'this request offers no rule to allow always',
   cut: 'this request is too long to show in full; answer it in the terminal',
+  hidden: 'this request holds characters that can hide what it runs; answer it in the terminal',
   notQuestion: 'this prompt is not a question',
   notPermission: 'this prompt is a question: answer it',
   shape: 'the answer does not fit the questions; look at them again',
@@ -169,7 +170,10 @@ export function createPrompts(deps: PromptsDeps, newId: () => string): Prompts {
       } else if (payload.kind !== 'permission') {
         return { ok: false, error: ANSWER_REFUSALS.notPermission };
       } else if (!payload.allow) {
-        return { ok: false, error: ANSWER_REFUSALS.cut };
+        return {
+          ok: false,
+          error: payload.more > 0 ? ANSWER_REFUSALS.cut : ANSWER_REFUSALS.hidden,
+        };
       } else if (decision.kind === 'allow-always') {
         if (payload.always.length === 0) return { ok: false, error: ANSWER_REFUSALS.noRule };
         reply = allowAlwaysReply(request);

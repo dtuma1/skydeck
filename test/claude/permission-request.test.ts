@@ -86,6 +86,7 @@ describe('parsePermissionRequest', () => {
         description: 'List the files',
         fields: [],
         unsandboxed: false,
+        hidden: false,
         allow: true,
         always: ['always allow Bash(ls:*) (local settings)'],
       },
@@ -169,6 +170,40 @@ describe('the view of a request', () => {
     });
   });
 
+  test('a character that can hide or reorder text shows as <U+XXXX>, and then no Allow', () => {
+    const hiding = ['\u202e', '\u2066', '\u200f', '\u061c', '\u200b', '\r', '\x1b', '\u0085'];
+    for (const c of hiding) {
+      const why = `U+${c.codePointAt(0)!.toString(16)}`;
+      const escape = `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`;
+      const got = permissionView('Bash', { command: `ls ${c}x`, timeout: `5${c}` }, [RULE]);
+      assert.equal(got.input, `ls ${escape}x`, why);
+      assert.equal(got.summary, `ls ${escape}x`, why);
+      assert.deepEqual(got.fields, [{ key: 'timeout', value: `5${escape}` }], why);
+      assert.deepEqual([got.hidden, got.allow, got.always, got.more], [true, false, [], 0], why);
+    }
+    const shown = [
+      permissionView(`Ba\u202esh`, { command: 'ls' }).tool,
+      permissionView('Bash', { command: 'ls', description: 'L\u2067ist' }).description,
+      permissionView('Write', { file_path: '/w/\u202ea' }).input,
+    ];
+    assert.deepEqual(shown, [
+      'Ba<U+202E>sh',
+      'L<U+2067>ist',
+      '{\n  "file_path": "/w/<U+202E>a"\n}',
+    ]);
+    const rule = { ...RULE, rules: [{ toolName: 'Bash', ruleContent: 'ls\u202e:*' }] };
+    assert.equal(permissionView('Bash', { command: 'ls' }, [rule]).allow, false);
+    const typed = parsed({ ...BODY, agent_id: 'a1', agent_type: 'Ex\u202eplore' });
+    assert.equal(typed.agentType, 'Ex<U+202E>plore');
+    assert.equal(typed.view?.kind === 'permission' && typed.view.allow, false);
+    const plain = permissionView('Bash', { command: 'printf "a\tb"\necho ok' });
+    assert.deepEqual(
+      [plain.hidden, plain.allow],
+      [false, true],
+      'a tab and a line break show as they are',
+    );
+  });
+
   test('allow always is offered only when every suggestion is described exactly', () => {
     const unknown = [
       {
@@ -228,6 +263,12 @@ describe('the questions a page can answer', () => {
       ['65 options', [question(0, labels(65))]],
       ['a label of 4098 bytes', [question(0, [{ label: 'é'.repeat(2049) }])]],
       ['a lone surrogate', [question(0, [{ label: 'a\ud800' }])]],
+      ['a bidirectional control in a label', [question(0, [{ label: 'Yes\u202e' }])]],
+      ['a format character in a label', [question(0, [{ label: 'Y\u200bes' }])]],
+      ['a control character in a label', [question(0, [{ label: 'Yes\r' }])]],
+      ['one in a description', [question(0, [{ label: 'Yes', description: 'a\u2066b' }])]],
+      ['one in the question', [{ question: 'Which\u202e?', options: [{ label: 'Yes' }] }]],
+      ['one in the header', [{ ...question(0, labels(1)), header: 'H\u061c' }]],
     ] as const) {
       assert.equal(ask(questions).view, null, why);
     }

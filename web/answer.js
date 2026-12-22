@@ -8,6 +8,7 @@ import {
   emptyDraft,
   moreLine,
   pick,
+  shownPrompt,
   titleOf,
   typeOther,
 } from './answer-text.js';
@@ -161,6 +162,9 @@ export function createAnswerPanel(root, deps) {
     const more = moreLine(prompt.more);
     if (more !== null) {
       parts.push(element('p', 'answer-more', more));
+    }
+    if (prompt.hidden) {
+      parts.push(element('p', 'answer-warning answer-hidden', ANSWER_TEXTS.hidden));
     }
     const row = element('div', 'answer-actions');
     if (prompt.allow) {
@@ -328,7 +332,7 @@ export function createAnswerPanel(root, deps) {
      */
     show(id, prompt) {
       session = id;
-      const next = id === null ? null : prompt;
+      const next = id === null || prompt === null ? null : shownPrompt(prompt);
       if (next?.id === shown?.id) {
         return;
       }

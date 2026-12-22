@@ -33,6 +33,7 @@ const BASH: PromptPayload = {
   description: 'List the files',
   fields: [],
   unsandboxed: false,
+  hidden: false,
   allow: true,
   always: ['always allow Bash(ls:*) (local settings)'],
 };
@@ -230,6 +231,35 @@ test('the answer panel above the composer', async (t) => {
       ]);
       await panel(l).getByRole('button', { name: 'Answer in the terminal' }).click();
       assert.deepEqual((await nthAnswer(l, 1))['decision'], { kind: 'terminal' });
+    },
+  );
+
+  await t.test(
+    'a character that can hide or reorder text shows as <U+XXXX>, and the panel offers no Allow',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showChat(l, S1);
+      l.prompt(S1, {
+        ...BASH,
+        tool: 'Ba\u202esh',
+        summary: 'ls \u202e; rm -rf ~',
+        input: 'ls \u202e; rm -rf ~',
+        fields: [{ key: 'timeout', value: '5\u2066' }],
+      });
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+      assert.equal(await panel(l).locator('.answer-title').textContent(), 'Allow Ba<U+202E>sh?');
+      assert.equal(await panel(l).locator('.answer-code').textContent(), 'ls <U+202E>; rm -rf ~');
+      assert.deepEqual(await panel(l).locator('.answer-fields dd').allTextContents(), [
+        '5<U+2066>',
+      ]);
+      assert.match(
+        (await panel(l).locator('.answer-hidden').textContent()) ?? '',
+        /can hide or reorder text/,
+      );
+      assert.deepEqual(await panel(l).locator('.answer-actions button').allTextContents(), [
+        'Deny',
+        'Answer in the terminal',
+      ]);
     },
   );
 

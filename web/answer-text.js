@@ -14,6 +14,8 @@ export const ANSWER_TEXTS = {
   deny: 'Deny',
   terminal: 'Answer in the terminal',
   unsandboxed: 'Runs outside the sandbox',
+  hidden:
+    'It holds characters that can hide or reorder text, shown as <U+…>. Deny it, or answer it in the terminal.',
   submit: 'Submit',
   other: 'Your own answer',
   note: 'Note to Claude (optional)',
@@ -24,6 +26,62 @@ export const ANSWER_TEXTS = {
   notSent: 'The answer did not go',
   lost: 'The connection dropped during the answer. Look at the terminal.',
 };
+
+const HIDING = /(?![\n\t])[\p{Cc}\p{Cf}]/gu;
+
+/**
+ * `text` with each character that can hide or reorder what is shown (a control character but LF
+ * and tab, a format character such as a bidirectional control) written as `<U+XXXX>`, as the
+ * server's `visibleText` does.
+ * @param {string} text
+ * @returns {string}
+ */
+export function visibleText(text) {
+  return text.replace(
+    HIDING,
+    (c) => `<U+${(c.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}>`,
+  );
+}
+
+/**
+ * The prompt as the panel shows it: every text through `visibleText`; a permission that held such
+ * a character is `hidden` and offers no Allow, whatever the server said.
+ * @param {PromptPayload} prompt
+ * @returns {PromptPayload}
+ */
+export function shownPrompt(prompt) {
+  let hiding = false;
+  /** @param {string} text */
+  const seen = (text) => {
+    const out = visibleText(text);
+    hiding ||= out !== text;
+    return out;
+  };
+  /** @param {string | null} text */
+  const maybe = (text) => (text === null ? null : seen(text));
+  const agentType = maybe(prompt.agentType);
+  if (prompt.kind === 'question') {
+    const questions = prompt.questions.map((q) => ({
+      ...q,
+      question: seen(q.question),
+      header: maybe(q.header),
+      options: q.options.map((o) => ({ label: seen(o.label), description: maybe(o.description) })),
+    }));
+    return { ...prompt, agentType, questions };
+  }
+  const shown = {
+    ...prompt,
+    agentType,
+    tool: seen(prompt.tool),
+    summary: seen(prompt.summary),
+    input: seen(prompt.input),
+    description: maybe(prompt.description),
+    fields: prompt.fields.map((f) => ({ key: seen(f.key), value: seen(f.value) })),
+    always: prompt.always.map(seen),
+  };
+  const hidden = prompt.hidden || hiding;
+  return hidden ? { ...shown, hidden, allow: false, always: [] } : shown;
+}
 
 /**
  * The panel's title.
