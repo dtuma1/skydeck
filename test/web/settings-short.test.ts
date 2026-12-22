@@ -87,6 +87,7 @@ test('no label is a key name, and a hint is one short line', () => {
     [
       'Mode',
       'Colour theme',
+      'Icon',
       'Web addresses in replies',
       'Ticket address',
       'Typed commands start sessions in',

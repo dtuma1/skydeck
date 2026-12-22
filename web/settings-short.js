@@ -54,7 +54,7 @@ export const SHORT = [
       {
         key: 'window.icon',
         label: 'Icon',
-        hint: null,
+        hint: 'The taskbar may keep the old one until the window reopens.',
         control: 'choice',
         words: { blue: 'Blue', ember: 'Ember' },
       },
