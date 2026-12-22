@@ -534,11 +534,16 @@ function send(
 }
 
 /** Serves `assets` on a port the system picks; the handler reads the port as tasks 20 and 23 do. */
-async function serve(t: TestContext, platform: Platform, assets: Assets): Promise<number> {
+async function serve(
+  t: TestContext,
+  platform: Platform,
+  assets: Assets,
+  routes: Parameters<typeof httpHandler>[2] = {},
+): Promise<number> {
   let bound = 0;
   const listener = await platform.net.listenHttp(
     { host: '127.0.0.1', port: 0 },
-    { request: httpHandler(assets, () => bound) },
+    { request: httpHandler(assets, () => bound, routes) },
   );
   bound = listener.port;
   t.after(() => listener.close());
@@ -816,6 +821,31 @@ describe('httpHandler', () => {
         assert.doesNotMatch(answer.body, /doctype|import/);
       }
     }
+  });
+
+  test('a route gets every method after the Host check; a wrong Host → 421 and the route is not called', async (t) => {
+    const { platform, root } = fixture(t);
+    const calls: string[] = [];
+    const port = await serve(t, platform, loadAssets(platform.files, root), {
+      '/hook/permission': (req, res) => {
+        calls.push(String(req.method));
+        res.writeHead(204);
+        res.end();
+      },
+    });
+
+    for (const method of ['POST', 'GET', 'OPTIONS']) {
+      for (const host of [`localhost:${port}`, `127.0.0.1:${port + 1}`, `rebind.example:${port}`]) {
+        const answer = await send(port, '/hook/permission', { method, host });
+        assert.equal(answer.status, 421, `${method} ${host}`);
+      }
+    }
+    assert.deepEqual(calls, []);
+
+    for (const method of ['GET', 'OPTIONS', 'POST']) {
+      assert.equal((await send(port, '/hook/permission', { method })).status, 204, method);
+    }
+    assert.deepEqual(calls, ['GET', 'OPTIONS', 'POST']);
   });
 
   test('OPTIONS → 403; with a wrong Host, 421 first', async (t) => {
