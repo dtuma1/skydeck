@@ -58,7 +58,7 @@ describe('the token', () => {
 });
 
 describe('the settings file', () => {
-  test('one http PermissionRequest hook to the server, with the token in its address', () => {
+  test('one http PermissionRequest hook to the server, with the token in a header, not the address', () => {
     assert.deepEqual(JSON.parse(hookSettingsJson(7681, TOKEN)), {
       hooks: {
         PermissionRequest: [
@@ -67,7 +67,8 @@ describe('the settings file', () => {
             hooks: [
               {
                 type: 'http',
-                url: `http://127.0.0.1:7681/hook/permission?token=${TOKEN}`,
+                url: 'http://127.0.0.1:7681/hook/permission',
+                headers: { Authorization: `Bearer ${TOKEN}` },
                 timeout: 600,
               },
             ],
@@ -199,6 +200,9 @@ describe('the command a window terminal starts', () => {
   });
 });
 
+/** A route test whose check is gone holds its request: it fails at this deadline, never hangs. */
+const LIMIT = { timeout: 5000 };
+
 interface Route {
   port: number;
   prompts: Prompts;
@@ -252,6 +256,7 @@ function post(
   port: number,
   options: {
     token?: string | null;
+    query?: string;
     body?: string;
     method?: string;
     headers?: Record<string, string>;
@@ -259,14 +264,14 @@ function post(
   },
 ): Sent {
   const token = options.token === undefined ? TOKEN : options.token;
-  const path = token === null ? HOOK_PATH : `${HOOK_PATH}?token=${token}`;
+  const auth: Record<string, string> = token === null ? {} : { Authorization: `Bearer ${token}` };
   const body = options.body ?? '';
   const req = request({
     host: '127.0.0.1',
     port,
-    path,
+    path: `${HOOK_PATH}${options.query ?? ''}`,
     method: options.method ?? 'POST',
-    headers: { 'Content-Type': 'application/json', ...options.headers },
+    headers: { 'Content-Type': 'application/json', ...auth, ...options.headers },
   });
   const status = new Promise<{ status: number; body: string }>((resolve, reject) => {
     req.on('response', (res) => {
@@ -301,7 +306,7 @@ const until = async (check: () => boolean, what: string): Promise<void> => {
 };
 
 describe('POST /hook/permission', () => {
-  test('a held request is answered once the page answers it', async (t) => {
+  test('a held request is answered once the page answers it', LIMIT, async (t) => {
     const r = await route(t);
     const sent = post(r.port, { body: hookBody() });
     await until(() => r.prompts.current(S1) !== null, 'the request held');
@@ -314,7 +319,7 @@ describe('POST /hook/permission', () => {
     });
   });
 
-  test('a wrong or missing token is refused before the body is read', async (t) => {
+  test('a wrong or missing token is refused before the body is read', LIMIT, async (t) => {
     const r = await route(t);
     for (const token of [null, '', TOKEN.slice(2), 'cd'.repeat(32)]) {
       const sent = post(r.port, {
@@ -330,7 +335,24 @@ describe('POST /hook/permission', () => {
     assert.deepEqual(r.held, []);
   });
 
-  test('the right token with a body still coming: nothing answered yet', async (t) => {
+  test('a token in the address, or not as a Bearer header, is refused', LIMIT, async (t) => {
+    const r = await route(t);
+    const cases: { token?: null; query?: string; headers?: Record<string, string> }[] = [
+      { token: null, query: `?token=${TOKEN}` },
+      { query: `?token=${TOKEN}` },
+      { query: '?x=1' },
+      { token: null, headers: { Authorization: TOKEN } },
+      { token: null, headers: { Authorization: `bearer ${TOKEN}` } },
+      { token: null, headers: { 'X-Skydeck-Token': TOKEN } },
+    ];
+    for (const options of cases) {
+      const got = await post(r.port, { ...options, body: hookBody() }).status;
+      assert.equal(got.status, 403, JSON.stringify(options));
+    }
+    assert.deepEqual(r.held, []);
+  });
+
+  test('the right token with a body still coming: nothing answered yet', LIMIT, async (t) => {
     const r = await route(t);
     const sent = post(r.port, {
       body: '{"session_id":',
@@ -345,21 +367,27 @@ describe('POST /hook/permission', () => {
     sent.abort();
   });
 
-  test('a browser’s request (it carries an Origin) is refused, also with the token', async (t) => {
-    const r = await route(t);
-    const got = await post(r.port, { body: hookBody(), headers: { Origin: 'http://127.0.0.1:1' } })
-      .status;
-    assert.equal(got.status, 403);
-    assert.deepEqual(r.held, []);
-  });
+  test(
+    'a browser’s request (it carries an Origin) is refused, also with the token',
+    LIMIT,
+    async (t) => {
+      const r = await route(t);
+      const got = await post(r.port, {
+        body: hookBody(),
+        headers: { Origin: 'http://127.0.0.1:1' },
+      }).status;
+      assert.equal(got.status, 403);
+      assert.deepEqual(r.held, []);
+    },
+  );
 
-  test('another method is 405 with Allow: POST', async (t) => {
+  test('another method is 405 with Allow: POST', LIMIT, async (t) => {
     const r = await route(t);
     const got = await post(r.port, { method: 'GET' }).status;
     assert.equal(got.status, 405);
   });
 
-  test('a body above the limit is 413', async (t) => {
+  test('a body above the limit is 413', LIMIT, async (t) => {
     const r = await route(t);
     const told = await post(r.port, {
       headers: { 'Content-Length': String(MAX_BODY + 1) },
@@ -371,7 +399,7 @@ describe('POST /hook/permission', () => {
     assert.deepEqual(r.held, []);
   });
 
-  test('a body that is not a PermissionRequest of a session is 400', async (t) => {
+  test('a body that is not a PermissionRequest of a session is 400', LIMIT, async (t) => {
     const r = await route(t);
     for (const body of [
       'not json',
@@ -384,20 +412,24 @@ describe('POST /hook/permission', () => {
     assert.deepEqual(r.held, []);
   });
 
-  test('a session the window cannot answer (no terminal, or no page shows its chat) is answered {} at once', async (t) => {
-    let shown = false;
-    const r = await route(t, (session) => session === S1 && shown);
-    for (const session of [S1, S2]) {
-      const got = await post(r.port, { body: hookBody({ session_id: session }) }).status;
-      assert.deepEqual([got.status, got.body], [200, '{}'], session);
-    }
-    assert.deepEqual(r.held, []);
-    shown = true;
-    post(r.port, { body: hookBody() });
-    await until(() => r.prompts.current(S1) !== null, 'held once its chat is shown');
-  });
+  test(
+    'a session the window cannot answer (no terminal, or no page shows its chat) is answered {} at once',
+    LIMIT,
+    async (t) => {
+      let shown = false;
+      const r = await route(t, (session) => session === S1 && shown);
+      for (const session of [S1, S2]) {
+        const got = await post(r.port, { body: hookBody({ session_id: session }) }).status;
+        assert.deepEqual([got.status, got.body], [200, '{}'], session);
+      }
+      assert.deepEqual(r.held, []);
+      shown = true;
+      post(r.port, { body: hookBody() });
+      await until(() => r.prompts.current(S1) !== null, 'held once its chat is shown');
+    },
+  );
 
-  test('Claude closing the request cancels it', async (t) => {
+  test('Claude closing the request cancels it', LIMIT, async (t) => {
     const r = await route(t);
     const sent = post(r.port, { body: hookBody() });
     await until(() => r.prompts.current(S1) !== null, 'the request held');

@@ -54,10 +54,11 @@ export function loadHookToken(
   throw new Error(`${path} could not be made`);
 }
 
-/** The PermissionRequest hook group that calls this server. */
+/** The PermissionRequest hook group that calls this server; the token goes in a header. */
 export function hookGroup(port: number, token: string): Record<string, unknown> {
-  const url = `http://127.0.0.1:${port}${HOOK_PATH}?token=${token}`;
-  return { matcher: '*', hooks: [{ type: 'http', url, timeout: HOOK_TIMEOUT_S }] };
+  const url = `http://127.0.0.1:${port}${HOOK_PATH}`;
+  const headers = { Authorization: `Bearer ${token}` };
+  return { matcher: '*', hooks: [{ type: 'http', url, headers, timeout: HOOK_TIMEOUT_S }] };
 }
 
 /** The settings `--settings` names: one http PermissionRequest hook to this server. */
@@ -177,14 +178,15 @@ function refuse(
   req.resume();
 }
 
-function tokenOf(url: string): string | null {
-  const query = url.indexOf('?');
-  return query === -1 ? null : new URLSearchParams(url.slice(query + 1)).get('token');
+function tokenOf(req: IncomingMessage): string | null {
+  const given = req.headers.authorization;
+  return given?.startsWith('Bearer ') === true ? given.slice('Bearer '.length) : null;
 }
 
 /**
- * `POST /hook/permission?token=<token>`, the Host already checked: another method → 405, an
- * `Origin` (a browser) or a wrong token → 403, a body above MAX_BODY → 413, a body that is not a
+ * `POST /hook/permission` with `Authorization: Bearer <token>`, the Host already checked: another
+ * method → 405, an `Origin` (a browser), a query string (a token there would be logged) or a
+ * wrong token → 403, a body above MAX_BODY → 413, a body that is not a
  * PermissionRequest of a session → 400. A session no terminal of the window runs, or whose chat no
  * page shows, is answered `{}` at once; any other request is held by `prompts`, and Claude's
  * closing it cancels it.
@@ -198,7 +200,11 @@ export function hookRoute(
       refuse(req, res, port, 405, 'method not allowed', { Allow: 'POST' });
       return;
     }
-    if (req.headers.origin !== undefined || !sameToken(tokenOf(req.url ?? ''), deps.token)) {
+    if (
+      req.headers.origin !== undefined ||
+      (req.url ?? '').includes('?') ||
+      !sameToken(tokenOf(req), deps.token)
+    ) {
       refuse(req, res, port, 403, 'forbidden');
       return;
     }
