@@ -128,6 +128,11 @@ export interface ServerSandbox {
   serverLog(): string[];
 }
 
+/** The arguments a window launch passes the stand-in: the permission hook's `--settings` first. */
+export function hooked(d: Pick<ServerSandbox, 'deck'>, argv: readonly string[]): string[] {
+  return ['--settings', d.deck.places.hookSettings, ...argv];
+}
+
 /**
  * Call first in a test (its cleanup must run before the keeper sandbox's): a sandbox for servers,
  * none started yet.

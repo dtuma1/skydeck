@@ -22,7 +22,7 @@ import { sleep, startProgram, until } from '../helpers/keeper.ts';
 import { S1, S2 } from '../helpers/platform.ts';
 import { readRecords, waitForRecord } from '../helpers/standin.ts';
 import type { StandinRecord } from '../helpers/standin.ts';
-import { connectTestPage, rowsOf, serverSandbox, WAIT_MS } from '../helpers/window.ts';
+import { connectTestPage, rowsOf, serverSandbox, WAIT_MS, hooked } from '../helpers/window.ts';
 import type { ServerSandbox } from '../helpers/window.ts';
 import { earlierId, post, postRestore, restoreSandbox } from '../helpers/window-restore.ts';
 
@@ -89,12 +89,15 @@ describe('POST /resume (S2 8.3, plan C2)', () => {
     const start = await startOf(d, X);
     assert.deepEqual(
       start.argv,
-      buildResumeCommand({
-        claudeCommand: r.command,
-        launch: ['claude'],
-        sessionId: X,
-        label: null,
-      }).argv.slice(1),
+      hooked(
+        d,
+        buildResumeCommand({
+          claudeCommand: r.command,
+          launch: ['claude'],
+          sessionId: X,
+          label: null,
+        }).argv.slice(1),
+      ),
     );
     assert.equal(start.cwd, join(d.s.home, 'projects', X.slice(0, 8)));
     await page.list((l) => openIds(l).includes(X), 'the session listed under Open');
@@ -173,22 +176,25 @@ describe('POST /resume (S2 8.3, plan C2)', () => {
     const start = await startOf(d, X);
     assert.deepEqual(
       start.argv,
-      buildResumeCommand({
-        claudeCommand: r.command,
-        launch: ['claude'],
-        sessionId: X,
-        label: 'fix it',
-        flags,
-      }).argv.slice(1),
+      hooked(
+        d,
+        buildResumeCommand({
+          claudeCommand: r.command,
+          launch: ['claude'],
+          sessionId: X,
+          label: 'fix it',
+          flags,
+        }).argv.slice(1),
+      ),
     );
-    assert.deepEqual(start.argv, ['--resume', X, '-n', 'fix it', ...flags]);
+    assert.deepEqual(start.argv, hooked(d, ['--resume', X, '-n', 'fix it', ...flags]));
 
     assert.deepEqual(await launch(d, '/resume', { sessionId: Y, flags: [] }), {
       code: 0,
       lines: [],
       sessionId: Y,
     });
-    assert.deepEqual((await startOf(d, Y)).argv, ['--resume', Y]);
+    assert.deepEqual((await startOf(d, Y)).argv, hooked(d, ['--resume', Y]));
   });
 
   test('two POST /resume of one session at once start one keeper (one code 0, the other code 4)', async (t) => {
@@ -230,12 +236,15 @@ describe('POST /new (S2 8.3, plan C2, C3)', () => {
     const start = await startOf(d, sessionId);
     assert.deepEqual(
       start.argv,
-      buildNewCommand({
-        claudeCommand: d.standin,
-        sessionId,
-        label: 'fix it',
-        extra: ['--model', 'opus', 'a prompt with  spaces'],
-      }).slice(1),
+      hooked(
+        d,
+        buildNewCommand({
+          claudeCommand: d.standin,
+          sessionId,
+          label: 'fix it',
+          extra: ['--model', 'opus', 'a prompt with  spaces'],
+        }).slice(1),
+      ),
     );
     assert.equal(start.cwd, dir);
     const meta = d.deck.store.meta(sessionId);

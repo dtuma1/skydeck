@@ -38,6 +38,22 @@ describe('composerMode', () => {
     };
     assert.equal(composerMode(pane).enabled, true);
   });
+  test('off while the answer panel shows a prompt of the session, with no note line', () => {
+    const pane: Pane = { kind: 'terminal', row: row(), term: term('running'), ended: false };
+    assert.deepEqual(composerMode(pane, 'main'), {
+      enabled: false,
+      placeholder: COMPOSER_TEXTS.asking,
+      reason: null,
+      term: null,
+    });
+    assert.match(COMPOSER_TEXTS.asking, /or in the terminal/);
+  });
+  test('a subagent’s prompt is not offered to the terminal: its dialog shows only after', () => {
+    const pane: Pane = { kind: 'terminal', row: row(), term: term('running'), ended: false };
+    const mode = composerMode(pane, 'subagent');
+    assert.equal(mode.placeholder, COMPOSER_TEXTS.subagentAsks);
+    assert.doesNotMatch(mode.placeholder, /terminal/);
+  });
   test('a busy session takes it too', () => {
     const pane: Pane = {
       kind: 'terminal',

@@ -3,7 +3,8 @@
 // comes from one live process stops the reconcile: the whole handling of one (looking at it and
 // saving its event) is guarded, and an error is recorded for doctor (problems.ts) and that process
 // skipped. A failure of the database as a whole (isDatabaseFailure) ends the command at once.
-import { absolutizePathFlags, copiedSessionOf, storableArgv } from '../claude/launch.ts';
+import { copiedSessionOf } from '../claude/launch.ts';
+import { storedArgv } from '../claude/hookinput.ts';
 import { isLiveFileTrusted, readLiveFiles } from '../claude/live.ts';
 import type { LiveFile, ProcessKey } from '../claude/live.ts';
 import { argvFromCmdline } from '../claude/procstat.ts';
@@ -12,6 +13,7 @@ import type { Ns, Platform } from '../platform/types.ts';
 import { isDatabaseFailure } from '../store/store.ts';
 import { copyLinkTarget, linkCopy } from './copies.ts';
 import type { Deck } from './deck.ts';
+import { storedSettingsValue } from './ingest.ts';
 import { describeError, recordProblems } from './problems.ts';
 
 /** A live file modified more recently than this may still be in the middle of a change (5.4). */
@@ -52,7 +54,14 @@ export function reconcile(deck: Deck): { observed: number } {
     try {
       if (isCandidate(platform, file, now)) {
         const recorded = recordedCommand(platform, file);
-        if (recordObserved(deck, bootId, file, storedCommand(platform, file, recorded))) {
+        if (
+          recordObserved(
+            deck,
+            bootId,
+            file,
+            storedCommand(platform, file, recorded, storedSettingsValue(deck)),
+          )
+        ) {
           observed++;
         }
         const copyOf = recorded === null ? null : copiedSessionOf(recorded);
@@ -164,10 +173,11 @@ function storedCommand(
   platform: Platform,
   file: LiveFile,
   recorded: string[] | null,
+  ownSettings: (value: string) => string | null,
 ): string[] | null {
   if (recorded === null) {
     return null;
   }
   const exists = (path: string): boolean => platform.files.stat(path) !== null;
-  return storableArgv(absolutizePathFlags(recorded, file.cwd, exists));
+  return storedArgv(recorded, file.cwd, exists, ownSettings);
 }

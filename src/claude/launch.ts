@@ -722,6 +722,45 @@ export function newSessionFlags(args: readonly string[]): FoundFlag[] {
   );
 }
 
+const SETTINGS_FLAG = SPEC_BY_NAME.get('--settings');
+
+/**
+ * A full launch command (program first) with the value of each `--settings` flag (alone or as
+ * `--settings=<value>`) replaced by `map(value)`, and the flag dropped where it gives null.
+ */
+export function mapSettingsFlags(
+  argv: readonly string[],
+  map: (value: string) => string | null,
+): string[] {
+  const out = argv.slice(0, 1);
+  for (const item of parseLaunchArgs(argv.slice(1))) {
+    if (item.kind !== 'flag' || item.spec !== SETTINGS_FLAG || item.values.length !== 1) {
+      out.push(...item.tokens);
+      continue;
+    }
+    const value = map(item.values[0] as string);
+    if (value === null) continue;
+    out.push(...(item.tokens.length === 1 ? [`${item.name}=${value}`] : [item.name, value]));
+  }
+  return out;
+}
+
+/** The values of the `--settings` flags of a full launch command, in order; Claude takes the last. */
+export function settingsValues(argv: readonly string[]): string[] {
+  const values: string[] = [];
+  mapSettingsFlags(argv, (value) => {
+    values.push(value);
+    return value;
+  });
+  return values;
+}
+
+/** A full launch command whose one `--settings` flag is `value`, right after the program. */
+export function withSettings(argv: readonly string[], value: string): string[] {
+  const [program, ...rest] = mapSettingsFlags(argv, () => null);
+  return program === undefined ? [] : [program, '--settings', value, ...rest];
+}
+
 export interface ResumeCommand {
   argv: string[];
   flagsKnown: boolean;

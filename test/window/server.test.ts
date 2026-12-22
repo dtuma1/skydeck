@@ -37,6 +37,7 @@ import {
   serverSandbox,
   startTestServer,
   WAIT_MS,
+  hooked,
 } from '../helpers/window.ts';
 import type { TestPage } from '../helpers/window.ts';
 
@@ -453,12 +454,15 @@ describe('resume and new in the window (S2 11.3)', () => {
     assert.ok(start.ev === 'start');
     assert.deepEqual(
       start.argv,
-      buildNewCommand({
-        claudeCommand: d.standin,
-        sessionId,
-        label: 'fix',
-        extra: ['--model', 'opus'],
-      }).slice(1),
+      hooked(
+        d,
+        buildNewCommand({
+          claudeCommand: d.standin,
+          sessionId,
+          label: 'fix',
+          extra: ['--model', 'opus'],
+        }).slice(1),
+      ),
     );
     assert.equal(start.cwd, dir);
 

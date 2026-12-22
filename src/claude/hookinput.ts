@@ -11,6 +11,7 @@ import {
   isPrintRun,
   isSessionId,
   storableArgv,
+  mapSettingsFlags,
 } from './launch.ts';
 import { argvFromCmdline, procStartFromStat } from './procstat.ts';
 
@@ -142,6 +143,16 @@ function recordedCommand(encoded: string): string[] | null {
   return argv.length === 0 ? null : argv;
 }
 
+/** What is stored of a recorded launch command, its `--settings` values mapped by `ownSettings`. */
+export function storedArgv(
+  recorded: readonly string[],
+  cwd: string | null,
+  exists: (path: string) => boolean,
+  ownSettings: (value: string) => string | null,
+): string[] {
+  return storableArgv(absolutizePathFlags(mapSettingsFlags(recorded, ownSettings), cwd, exists));
+}
+
 /**
  * Parses one spool file (format: plan 2.10.1). Throws SpoolParseError when: the name does not
  * match ^[0-9]+-[0-9]+-[0-9]+\.ev$; there is no line '--'; a line before it has no '='; a key
@@ -160,12 +171,15 @@ function recordedCommand(encoded: string): string[] | null {
  * The launch command is normalised: `argv` is storableArgv(absolutizePathFlags(recorded, cwd,
  * exists)), so no positional argument, no removed flag (with its values) and no value of an unknown
  * flag is stored. `scripted` and `copyOf` are set from the command as recorded. `exists` is used
- * only by absolutizePathFlags.
+ * only by absolutizePathFlags. `ownSettings` maps the value of each `--settings` flag: the window
+ * puts its own settings file into its launches (S2 8.2.10), which is not the user's and is never
+ * stored (null), or merged into a copy of the user's value, which is stored as the user gave it.
  */
 export function parseSpoolFile(
   name: string,
   content: string,
   exists: (path: string) => boolean,
+  ownSettings: (value: string) => string | null = (value) => value,
 ): SpoolEvent {
   if (!NAME.test(name)) throw new SpoolParseError(`not a spool file name: ${quoted(name)}`);
   const { keys, payload } = splitFile(content);
@@ -228,7 +242,7 @@ export function parseSpoolFile(
     pid,
     procStart: pid === 0 ? null : procStartFromStat(keys.get('stat') ?? ''),
     cwd,
-    argv: recorded === null ? null : storableArgv(absolutizePathFlags(recorded, cwd, exists)),
+    argv: recorded === null ? null : storedArgv(recorded, cwd, exists, ownSettings),
     name: isStart ? nonEmpty(input['session_title']) : null,
     payload,
     entrypointEnv,

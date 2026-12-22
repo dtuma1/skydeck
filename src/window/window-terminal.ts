@@ -31,6 +31,9 @@ export interface WindowTerminalDeps {
    *  or `quiet`, asked at each start, so that a change in the settings applies to the next one. */
   sessionHint(): boolean;
   build: string;
+  /** The fork's answer panel (S2 8.2.10): the command terminal `term` starts, with the
+   *  permission hook's `--settings`. Absent: the prepared command as it is. */
+  argvFor?: (argv: readonly string[], cwd: string, term: string) => string[];
   /** F44 (S2 11.2, 7.6): called right after `registry.spawn` was called, in the same synchronous
    *  step (the registry lists the terminal, with its slot, before its first await): the server's
    *  withheld slots follow, so a terminal opened for a parked session gives its number up before
@@ -168,7 +171,7 @@ export function windowTerminal(
         cols: size.cols,
         rows: size.rows,
         cwd: spec.cwd,
-        argv: [...spec.argv],
+        argv: deps.argvFor?.(spec.argv, spec.cwd, id) ?? [...spec.argv],
         env,
         startBy: String(spec.startByNs),
         lock: spec.lock,

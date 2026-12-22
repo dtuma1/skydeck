@@ -43,7 +43,11 @@ interface Rig {
   append(text: string): void;
 }
 
-function rig(t: TestContext, wrap: (files: Files) => Files = (files) => files): Rig {
+function rig(
+  t: TestContext,
+  wrap: (files: Files) => Files = (files) => files,
+  unwatched: (session: string) => void = () => {},
+): Rig {
   const { platform, sandbox } = testPlatform(t);
   const path = join(sandbox.root, 'projects', 'demo', `${S1}.jsonl`);
   mkdirSync(dirname(path), { recursive: true });
@@ -54,6 +58,7 @@ function rig(t: TestContext, wrap: (files: Files) => Files = (files) => files): 
     files,
     store: { transcripts: () => table },
     log: (text) => logs.push(text),
+    unwatched,
   });
   return {
     chats,
@@ -230,6 +235,31 @@ test('a chat that no page watches is dropped, and a page that is gone watches no
   assert.equal(r.chats.count(), 0);
   r.chats.drained(one);
   r.chats.tick();
+});
+
+test('a session is watched while a page shows its main chat; the last to leave says so once', (t) => {
+  const left: string[] = [];
+  const r = rig(t, undefined, (session) => left.push(session));
+  r.table.push(row(S1, r.path));
+  const one = viewer();
+  const two = viewer();
+  const thread = { session: S1, agent: 'agent01' };
+  r.chats.watch(one, [thread]);
+  assert.equal(r.chats.watching(S1), false, 'a thread alone is not the session’s chat');
+  r.chats.watch(one, [MAIN, thread]);
+  r.chats.watch(two, [MAIN]);
+  assert.equal(r.chats.watching(S1), true);
+  assert.equal(r.chats.watching(S2), false);
+  r.chats.watch(one, [thread]);
+  assert.deepEqual(left, []);
+  r.chats.gone(two);
+  assert.deepEqual(left, [S1]);
+  assert.equal(r.chats.watching(S1), false);
+  r.chats.watch(one, [MAIN]);
+  r.chats.watch(one, [{ session: S2, agent: null }]);
+  assert.deepEqual(left, [S1, S1]);
+  r.chats.watch(one, []);
+  assert.deepEqual(left, [S1, S1, S2]);
 });
 
 test('a page that is behind misses nothing: it gets a full page when it has drained', (t) => {

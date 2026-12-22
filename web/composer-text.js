@@ -10,6 +10,8 @@ export const COMPOSER_TEXTS = {
   ended: 'This session has ended.',
   notReady: 'The terminal is not ready yet.',
   waiting: 'Claude waits for an answer. Answer it in the terminal.',
+  asking: 'Claude asks something. Answer it above, or in the terminal.',
+  subagentAsks: 'A subagent asks something. Answer it above.',
   none: 'There is no session to type to.',
   sending: 'Sending…',
   notSent: 'The message did not go',
@@ -34,9 +36,10 @@ export const IDLE_GRACE_MS = 10_000;
  * What the composer of the pane does now: sends to the pane's terminal, or is off with the reason.
  * The server decides again at every send.
  * @param {Pane} pane
+ * @param {'main' | 'subagent' | null} [asker] who asks in the answer panel; null: it shows nothing
  * @returns {ComposerMode}
  */
-export function composerMode(pane) {
+export function composerMode(pane, asker = null) {
   /** @param {string} reason @returns {ComposerMode} */
   const off = (reason) => ({ enabled: false, placeholder: reason, reason, term: null });
   switch (pane.kind) {
@@ -50,6 +53,10 @@ export function composerMode(pane) {
       }
       if (pane.term.state !== 'running') {
         return off(COMPOSER_TEXTS.notReady);
+      }
+      if (asker !== null) {
+        const placeholder = asker === 'main' ? COMPOSER_TEXTS.asking : COMPOSER_TEXTS.subagentAsks;
+        return { enabled: false, placeholder, reason: null, term: null };
       }
       if (pane.row?.attention?.reason === 'asks') {
         return off(COMPOSER_TEXTS.waiting);

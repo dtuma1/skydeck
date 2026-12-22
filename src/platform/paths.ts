@@ -21,6 +21,9 @@ export interface Places {
   badDir: string; // <stateDir>/spool/bad
   locksDir: string; // <stateDir>/locks
   hookLog: string; // <stateDir>/hook.log
+  hookSettings: string; // <stateDir>/permission-hook.json, what a window launch's --settings names
+  hookToken: string; // <dataDir>/permission-hook-token
+  hookSettingsDir: string; // <stateDir>/hook-settings: a launch's own --settings with the hook added
   configPath: string; // <configDir>/config.json
   binLink: string; // <homeDir>/.local/bin/skydeck
 }
@@ -96,6 +99,9 @@ export function resolvePlaces(
     badDir: join(spoolDir, 'bad'),
     locksDir: join(stateDir, 'locks'),
     hookLog: join(stateDir, 'hook.log'),
+    hookSettings: join(stateDir, 'permission-hook.json'),
+    hookToken: join(dataDir, 'permission-hook-token'),
+    hookSettingsDir: join(stateDir, 'hook-settings'),
     configPath: join(configDir, 'config.json'),
     binLink: join(homeDir, '.local', 'bin', 'skydeck'),
   };

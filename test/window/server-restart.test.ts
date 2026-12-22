@@ -17,7 +17,7 @@ import type { ListMessage, RowPayload } from '../../src/window/protocol.ts';
 import { S1, S2, S3 } from '../helpers/platform.ts';
 import { readRecords } from '../helpers/standin.ts';
 import type { StandinRecord } from '../helpers/standin.ts';
-import { connectTestPage, serverSandbox } from '../helpers/window.ts';
+import { connectTestPage, serverSandbox, hooked } from '../helpers/window.ts';
 import type {
   ServerSandbox,
   ServerSandboxOptions,
@@ -169,7 +169,7 @@ describe('restarting a session from the window (#166)', () => {
     const again = await runsAgain(page, S2, old);
     assert.deepEqual(drawn(again), ['S1:1', 'S2:2', 'S3:3']);
     assertNoNumberTwice(again);
-    assert.deepEqual(startsOf(d, S2).at(-1), ['--resume', S2, '--model', 'example']);
+    assert.deepEqual(startsOf(d, S2).at(-1), hooked(d, ['--resume', S2, '--model', 'example']));
     await listWhere(
       page,
       again,
@@ -183,7 +183,7 @@ describe('restarting a session from the window (#166)', () => {
     assert.deepEqual([plain.ok, plain.ended], [true, true], JSON.stringify(plain));
     const third = await runsAgain(page, S2, next);
     assert.deepEqual(drawn(third), ['S1:1', 'S2:2', 'S3:3']);
-    assert.deepEqual(startsOf(d, S2).at(-1), ['--resume', S2, '--model', 'example']);
+    assert.deepEqual(startsOf(d, S2).at(-1), hooked(d, ['--resume', S2, '--model', 'example']));
     assert.equal(hups(d), 2, 'one hang-up per restart');
     assert.equal(d.deck.store.meta(S2)?.doneAtNs ?? null, null, 'never marked done');
     const ends = d.deck.store

@@ -86,6 +86,7 @@ import { NOTHING_TO_CARRY } from './carry-over-text.js';
 import { createCards } from './cards.js';
 import { createChat, loadChosen, saveChosen } from './chat.js';
 import { chatSessionOf, isBusy, toggleChosen } from './chat-text.js';
+import { createAnswerPanel } from './answer.js';
 import { createComposer } from './composer.js';
 import { createConnection, TEXTS } from './connection.js';
 import { createEditor } from './edit.js';
@@ -259,6 +260,8 @@ const state = {
   pane: /** @type {Pane} */ ({ kind: 'none' }),
   /** The sessions the user chose to see as a chat, oldest choice first; kept in localStorage. */
   chosen: loadChosen(),
+  /** The prompt each session holds now (S2 8.2.10), as the server last said; in memory only. @type {Map<string, import('../src/window/protocol.ts').PromptPayload>} */
+  prompts: new Map(),
   /** The terminals to attach again after a reconnect, one after the other (S2 8.2.5, 8.2.8). @type {string[] | null} */
   reattach: null,
   /** @type {string | null} */
@@ -442,6 +445,14 @@ const chat = createChat(dom.chat, {
     send({ t: 'chat-watch', chats });
   },
   openLink: (url) => viewDeps.openLink(url),
+});
+/**
+ * The answer panel above the composer (web/answer.js): a held permission request or question of
+ * the session, answered by `act answer`.
+ */
+const answerPanel = createAnswerPanel(dom.chat, {
+  answer: (session, prompt, decision) => act({ kind: 'answer', session, prompt, decision }),
+  lost: ACTION_LOST,
 });
 /**
  * The composer under the chat (web/composer.js): a prompt typed into the session's terminal by
@@ -2404,6 +2415,7 @@ function shownTerminal() {
  */
 function welcomed(welcome, change, lostSince) {
   liftUpdateLock(); // F38: the server's `update` after `start` says what holds now
+  state.prompts.clear();
   dom.gone.hidden = true;
   dom.problem.hidden = true;
   showKeepAlive(welcome.keepAlive.state === 'failed', welcome.keepAlive.error);
@@ -2564,6 +2576,15 @@ function received(message) {
       return;
     case 'chat':
       chat.frame(message);
+      return;
+    case 'prompt':
+      if (message.prompt === null) {
+        state.prompts.delete(message.session);
+      } else {
+        state.prompts.set(message.session, message.prompt);
+      }
+      answerPanel.keep(new Set([...state.prompts.values()].map((prompt) => prompt.id)));
+      render();
       return;
     case 'settings':
       // F36: a setting was changed in some window; an open screen follows.
@@ -2961,10 +2982,12 @@ function render() {
   const shellState = headerShell(pane);
   const chatId = chatSessionOf(pane);
   const chatView = chatId === null ? null : state.chosen.includes(chatId) ? 'chat' : 'terminal';
+  const prompt =
+    chatView === 'chat' && chatId !== null ? (state.prompts.get(chatId) ?? null) : null;
   const key = JSON.stringify(
     pane.kind === 'new'
       ? ['new']
-      : [pane, exit, selected, lines, said, answered, shellState, chatView],
+      : [pane, exit, selected, lines, said, answered, shellState, chatView, prompt?.id ?? null],
   );
   state.pane = pane;
   renderShell(pane);
@@ -2992,7 +3015,12 @@ function render() {
   }
   markFocusZone();
   chat.show(chatView === 'chat' ? chatId : null, chatView === 'chat' && isBusy(paneRow));
-  composer.show(chatView === 'chat' ? chatId : null, pane);
+  answerPanel.show(chatView === 'chat' ? chatId : null, prompt);
+  composer.show(
+    chatView === 'chat' ? chatId : null,
+    pane,
+    prompt === null ? null : prompt.agent === null ? 'main' : 'subagent',
+  );
   terminalView.show(pane.kind === 'terminal' ? pane.term : null);
   cards.hide();
   switch (pane.kind) {
@@ -3743,7 +3771,7 @@ function onKeyDown(event) {
     }
   }
   // While a dialog is shown the terminal sends nothing: its keys (Shift+Enter) are the field's.
-  const typing = chord === null && composer.holdsKeyboard();
+  const typing = chord === null && (composer.holdsKeyboard() || answerPanel.holdsKeyboard());
   if (typing ? handled : cancels(event, modal() ? 'list' : zone, handled)) {
     event.preventDefault();
   }

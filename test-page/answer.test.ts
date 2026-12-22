@@ -1,0 +1,459 @@
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+
+import type { Browser, Page } from 'playwright';
+
+import type { PromptPayload } from '../src/window/protocol.ts';
+import { sleep } from '../test/helpers/keeper.ts';
+import { S1, S2 } from '../test/helpers/platform.ts';
+import { browser, newPage } from './helpers/browser.ts';
+import {
+  clickRow,
+  editWorld,
+  PAGE_WAIT_MS,
+  scriptedList,
+  TERM_A,
+  TERM_B,
+} from './helpers/shell.ts';
+import type { EditWorld } from './helpers/shell.ts';
+
+type Row = Record<string, unknown>;
+
+const BASH: PromptPayload = {
+  id: '00000000000000a1',
+  kind: 'permission',
+  agent: null,
+  agentType: null,
+  tool: 'Bash',
+  summary: 'ls -a',
+  input: 'ls -a',
+  more: 0,
+  description: 'List the files',
+  fields: [],
+  unsandboxed: false,
+  hidden: false,
+  allow: true,
+  always: ['always allow Bash(ls:*) (local settings)'],
+};
+const ASK: PromptPayload = {
+  id: '00000000000000b2',
+  kind: 'question',
+  agent: 'sub1',
+  agentType: 'Explore',
+  questions: [
+    {
+      question: 'Which colour?',
+      header: 'Colour',
+      multiSelect: false,
+      options: [
+        { label: 'Red', description: 'warm' },
+        { label: 'Blue', description: null },
+      ],
+    },
+    {
+      question: 'Which sizes?',
+      header: null,
+      multiSelect: true,
+      options: [
+        { label: 'S', description: null },
+        { label: 'M', description: null },
+      ],
+    },
+  ],
+};
+
+interface World {
+  page: Page;
+  w: EditWorld;
+  prompt(session: string, prompt: PromptPayload | null): void;
+}
+
+function listOf(waiting: boolean): Row {
+  const list = scriptedList(
+    [
+      { id: S1, terminal: TERM_A, slot: 1 },
+      { id: S2, terminal: TERM_B, slot: 2 },
+    ],
+    [
+      { id: TERM_A, slot: 1, sessionId: S1 },
+      { id: TERM_B, slot: 2, sessionId: S2 },
+    ],
+  ) as { sections: { rows: Row[] }[] };
+  for (const row of list.sections[0]?.rows ?? []) {
+    if (waiting) {
+      row['state'] = 'waiting';
+      row['attention'] = { reason: 'asks', detail: null, sinceNs: null };
+    }
+  }
+  return list as unknown as Row;
+}
+
+async function world(t: TestContext, chromium: Browser, waiting = true): Promise<World> {
+  const page = await newPage(t, chromium);
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const w = await editWorld(t, page, () => listOf(waiting));
+  return {
+    page,
+    w,
+    prompt(session, prompt) {
+      w.send({ t: 'prompt', session, prompt });
+    },
+  };
+}
+
+async function until<T>(read: () => Promise<T | null | false>, what: string): Promise<T> {
+  const deadline = performance.now() + PAGE_WAIT_MS;
+  for (;;) {
+    const value = await read();
+    if (value !== null && value !== false) return value;
+    assert.ok(performance.now() < deadline, what);
+    await sleep(25);
+  }
+}
+
+async function showChat(l: World, id: string): Promise<void> {
+  await clickRow(l.page, id);
+  await l.page.locator('#cards .header-chat').waitFor();
+  const shown = await l.page.evaluate(
+    () => document.getElementById('right-zone')?.dataset['chat'] === 'on',
+  );
+  if (!shown) await l.page.locator('#cards .header-chat').click();
+  await l.page.waitForFunction(
+    () => document.getElementById('right-zone')?.dataset['chat'] === 'on',
+  );
+}
+
+const panel = (l: World) => l.page.locator('#chat .answer');
+const answers = (l: World): Row[] => l.w.acts().filter((act) => act['kind'] === 'answer');
+const nthAnswer = (l: World, n: number): Promise<Row> =>
+  until(async () => answers(l)[n - 1] ?? null, `answer act ${n}`);
+
+test('the answer panel above the composer', async (t) => {
+  const chromium = await browser(t);
+
+  await t.test(
+    'a permission request: the tool, the command, Allow, Allow always and Deny',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showChat(l, S1);
+      assert.equal(await panel(l).isVisible(), false);
+      assert.match(
+        (await l.page.locator('#chat .composer-note').textContent()) ?? '',
+        /Answer it in the terminal/,
+      );
+
+      l.prompt(S1, BASH);
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+      assert.equal(await panel(l).locator('.answer-title').textContent(), 'Allow Bash?');
+      assert.equal(await panel(l).locator('.answer-code').textContent(), 'ls -a');
+      assert.equal(await panel(l).locator('.answer-description').textContent(), 'List the files');
+      assert.deepEqual(await panel(l).locator('.answer-actions button').allTextContents(), [
+        'Allow',
+        'Allow always',
+        'Deny',
+      ]);
+      assert.match((await panel(l).locator('.answer-rules').textContent()) ?? '', /Bash\(ls:\*\)/);
+      assert.equal(await l.page.locator('#chat .composer-input').isDisabled(), true);
+      assert.match(
+        (await l.page.locator('#chat .composer-input').getAttribute('placeholder')) ?? '',
+        /Answer it above, or in the terminal/,
+      );
+      assert.equal(await l.page.locator('#chat .composer-note').isVisible(), false);
+
+      await panel(l).getByRole('button', { name: 'Allow always' }).click();
+      const sent = await nthAnswer(l, 1);
+      assert.deepEqual(
+        { session: sent['session'], prompt: sent['prompt'], decision: sent['decision'] },
+        { session: S1, prompt: BASH.id, decision: { kind: 'allow-always' } },
+      );
+      assert.equal(await panel(l).getByRole('button', { name: 'Deny' }).isDisabled(), true);
+      l.w.answer(sent, { ok: true });
+      await until(
+        async () =>
+          (await panel(l).locator('.answer-status').textContent()) === 'Answered. Claude goes on.',
+        'answered',
+      );
+      l.prompt(S1, null);
+      await until(async () => !(await panel(l).isVisible()), 'the panel goes with the prompt');
+    },
+  );
+
+  await t.test('no Allow always when the request offers no rule; Deny sends deny', async (t) => {
+    const l = await world(t, chromium);
+    await showChat(l, S1);
+    l.prompt(S1, { ...BASH, always: [] });
+    await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+    assert.deepEqual(await panel(l).locator('.answer-actions button').allTextContents(), [
+      'Allow',
+      'Deny',
+    ]);
+    await panel(l).getByRole('button', { name: 'Deny' }).click();
+    assert.deepEqual((await nthAnswer(l, 1))['decision'], { kind: 'deny' });
+  });
+
+  await t.test(
+    'every other field of a Bash input shows, outside the sandbox flagged; a cut one offers no Allow',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showChat(l, S1);
+      l.prompt(S1, {
+        ...BASH,
+        fields: [
+          { key: 'dangerouslyDisableSandbox', value: 'true' },
+          { key: 'timeout', value: '5000' },
+        ],
+        unsandboxed: true,
+      });
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+      assert.equal(
+        await panel(l).locator('.answer-warning').textContent(),
+        'Runs outside the sandbox',
+      );
+      assert.deepEqual(await panel(l).locator('.answer-fields dt').allTextContents(), [
+        'dangerouslyDisableSandbox',
+        'timeout',
+      ]);
+      assert.deepEqual(await panel(l).locator('.answer-fields dd').allTextContents(), [
+        'true',
+        '5000',
+      ]);
+
+      l.prompt(S1, { ...BASH, id: '00000000000000c3', more: 40, allow: false, always: [] });
+      await until(
+        async () => (await panel(l).locator('.answer-more').count()) === 1,
+        'the cut prompt',
+      );
+      assert.deepEqual(await panel(l).locator('.answer-actions button').allTextContents(), [
+        'Deny',
+        'Answer in the terminal',
+      ]);
+      await panel(l).getByRole('button', { name: 'Answer in the terminal' }).click();
+      assert.deepEqual((await nthAnswer(l, 1))['decision'], { kind: 'terminal' });
+    },
+  );
+
+  await t.test(
+    'a character that can hide or reorder text shows as <U+XXXX>, and the panel offers no Allow',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showChat(l, S1);
+      l.prompt(S1, {
+        ...BASH,
+        tool: 'Ba\u202esh',
+        summary: 'ls \u202e; rm -rf ~',
+        input: 'ls \u202e; rm -rf ~',
+        fields: [{ key: 'timeout', value: '5\u2066' }],
+      });
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+      assert.equal(await panel(l).locator('.answer-title').textContent(), 'Allow Ba<U+202E>sh?');
+      assert.equal(await panel(l).locator('.answer-code').textContent(), 'ls <U+202E>; rm -rf ~');
+      assert.deepEqual(await panel(l).locator('.answer-fields dd').allTextContents(), [
+        '5<U+2066>',
+      ]);
+      assert.match(
+        (await panel(l).locator('.answer-hidden').textContent()) ?? '',
+        /can hide or reorder text/,
+      );
+      assert.deepEqual(await panel(l).locator('.answer-actions button').allTextContents(), [
+        'Deny',
+        'Answer in the terminal',
+      ]);
+    },
+  );
+
+  await t.test('a stale answer says so, and the panel can be answered again', async (t) => {
+    const l = await world(t, chromium);
+    await showChat(l, S1);
+    l.prompt(S1, BASH);
+    await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+    await panel(l).getByRole('button', { name: 'Allow', exact: true }).click();
+    l.w.answer(await nthAnswer(l, 1), {
+      ok: false,
+      error: 'Claude no longer asks this; look at the terminal',
+    });
+    const status = panel(l).locator('.answer-status');
+    await until(async () => (await status.getAttribute('data-kind')) === 'error', 'the error');
+    assert.equal(
+      await status.textContent(),
+      'The answer did not go: Claude no longer asks this; look at the terminal.',
+    );
+    assert.equal(
+      await panel(l).getByRole('button', { name: 'Allow', exact: true }).isDisabled(),
+      false,
+    );
+  });
+
+  await t.test(
+    'a question: one pick, several picks, an own answer and a note; Submit waits for every answer',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showChat(l, S1);
+      l.prompt(S1, ASK);
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+      assert.equal(await panel(l).locator('.answer-title').textContent(), 'Claude asks');
+      assert.equal(await panel(l).locator('.answer-agent').textContent(), 'asked by Explore');
+      assert.equal(
+        await l.page.locator('#chat .composer-input').getAttribute('placeholder'),
+        'A subagent asks something. Answer it above.',
+      );
+      const submit = panel(l).getByRole('button', { name: 'Submit' });
+      assert.equal(await submit.isDisabled(), true);
+
+      await panel(l).getByRole('radio', { name: /Red/ }).check();
+      await panel(l).getByRole('radio', { name: /Blue/ }).check();
+      assert.equal(await submit.isDisabled(), true, 'the second question has no answer yet');
+      await panel(l).getByRole('checkbox', { name: 'S' }).check();
+      await panel(l).getByRole('checkbox', { name: 'M' }).check();
+      await panel(l).getByRole('checkbox', { name: 'S' }).uncheck();
+      await panel(l).getByRole('textbox', { name: 'Your own answer: Which sizes?' }).fill('XL');
+      await panel(l)
+        .getByRole('textbox', { name: /Note to Claude.*Which colour/ })
+        .fill('darker');
+      await until(async () => !(await submit.isDisabled()), 'Submit is on');
+      await submit.click();
+      assert.deepEqual((await nthAnswer(l, 1))['decision'], {
+        kind: 'answers',
+        answers: [
+          { labels: ['Blue'], other: null, note: 'darker' },
+          { labels: ['M'], other: 'XL', note: null },
+        ],
+      });
+    },
+  );
+
+  await t.test('an own answer in a single-choice question replaces the pick', async (t) => {
+    const l = await world(t, chromium);
+    await showChat(l, S1);
+    l.prompt(S1, ASK);
+    await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+    await panel(l).getByRole('radio', { name: /Red/ }).check();
+    await panel(l).getByRole('textbox', { name: 'Your own answer: Which colour?' }).fill('Teal');
+    assert.equal(await panel(l).getByRole('radio', { name: /Red/ }).isChecked(), false);
+    for (const box of await panel(l).locator('.answer-other, .answer-note').all()) {
+      assert.equal(await box.getAttribute('maxlength'), '2730', 'within the answer’s 8 KiB');
+    }
+    await panel(l).getByRole('checkbox', { name: 'S' }).check();
+    await panel(l).getByRole('button', { name: 'Submit' }).click();
+    assert.deepEqual((await nthAnswer(l, 1))['decision'], {
+      kind: 'answers',
+      answers: [
+        { labels: [], other: 'Teal', note: null },
+        { labels: ['S'], other: null, note: null },
+      ],
+    });
+  });
+
+  await t.test(
+    'the panel itself takes the keyboard, never a button, only if the chat had it',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showChat(l, S1);
+      await l.page.locator('#chat .chat-scroll').focus();
+      l.prompt(S1, BASH);
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+      await until(
+        async () => l.page.evaluate(() => document.activeElement?.classList.contains('answer')),
+        'the panel has the keyboard',
+      );
+      await l.page.keyboard.press('Tab');
+      assert.equal(
+        await l.page.evaluate(() => document.activeElement?.classList.contains('answer-code')),
+        true,
+      );
+
+      l.prompt(S1, null);
+      await until(async () => !(await panel(l).isVisible()), 'gone');
+      await l.page.locator('#list').focus();
+      l.prompt(S1, { ...BASH, id: '00000000000000c3' });
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+      assert.equal(
+        await l.page.evaluate(() => document.activeElement?.closest('.answer') ?? null),
+        null,
+      );
+    },
+  );
+
+  await t.test(
+    'Enter or Space held in the composer as a prompt shows answers nothing',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showChat(l, S1);
+      await l.page.locator('#chat .composer-input').focus();
+      await l.page.keyboard.down('Enter');
+      l.prompt(S1, BASH);
+      const until800 = performance.now() + 800;
+      while (performance.now() < until800) {
+        await l.page.keyboard.down('Enter');
+        await sleep(20);
+      }
+      await l.page.keyboard.up('Enter');
+      await l.page.keyboard.down(' ');
+      await l.page.keyboard.up(' ');
+      await l.page.keyboard.press('Enter');
+      await sleep(200);
+      assert.equal(await panel(l).isVisible(), true);
+      assert.deepEqual(answers(l), []);
+    },
+  );
+
+  await t.test(
+    'a click on a prompt that just replaced another does nothing; after a moment it works',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showChat(l, S1);
+      l.prompt(S1, BASH);
+      const allow = panel(l).getByRole('button', { name: 'Allow', exact: true });
+      await until(async () => !(await allow.isDisabled()), 'Allow is on');
+      const box = await allow.boundingBox();
+      assert.ok(box !== null);
+      const other = { ...BASH, id: '00000000000000c3', summary: 'rm x', input: 'rm x' };
+      l.prompt(S1, other);
+      await until(
+        async () => (await panel(l).locator('.answer-code').textContent()) === 'rm x',
+        'the new prompt shows',
+      );
+      await l.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await sleep(100);
+      assert.deepEqual(answers(l), []);
+      await until(async () => !(await allow.isDisabled()), 'Allow is on again');
+      await l.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      const sent = await nthAnswer(l, 1);
+      assert.deepEqual(
+        { prompt: sent['prompt'], decision: sent['decision'] },
+        { prompt: other.id, decision: { kind: 'allow' } },
+      );
+    },
+  );
+
+  await t.test(
+    'each session shows its own prompt; another session’s shows nothing here',
+    async (t) => {
+      const l = await world(t, chromium, false);
+      l.prompt(S2, BASH);
+      await showChat(l, S1);
+      await sleep(200);
+      assert.equal(await panel(l).isVisible(), false);
+      assert.equal(await l.page.locator('#chat .composer-input').isDisabled(), false);
+      await showChat(l, S2);
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+    },
+  );
+
+  await t.test('light and dark', async (t) => {
+    mkdirSync('/tmp/skd-shots', { recursive: true });
+    for (const scheme of ['light', 'dark'] as const) {
+      const l = await world(t, chromium);
+      await l.page.emulateMedia({ colorScheme: scheme });
+      await showChat(l, S1);
+      l.prompt(S1, scheme === 'light' ? BASH : ASK);
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+      const border = await panel(l).evaluate((node) => getComputedStyle(node).borderTopColor);
+      assert.notEqual(border, 'rgba(0, 0, 0, 0)');
+      if (process.env['SKD_SHOTS'] === '1') {
+        await l.page.screenshot({ path: `/tmp/skd-shots/answer-${scheme}.png` });
+      }
+    }
+  });
+});

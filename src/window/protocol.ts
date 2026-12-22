@@ -8,16 +8,27 @@
  * F36's are settings, setting-set and setting-default, the server's `settings` and the settings
  * screen's payload (S2 12.13); F38's are update-check and update-look, the server's `update` and
  * its payload (S2 16.5); issue #234's are env-hint-seen and the server's `env-hint` (S2 5.2); the
- * fork's chat feed's are `chat-watch` and the server's `chat` (S2 8.2.9; docs/plans/chat-view.md).
+ * fork's chat feed's are `chat-watch` and the server's `chat` (S2 8.2.9; docs/plans/chat-view.md);
+ * the fork's answer panel's are `act answer` and the server's `prompt` (S2 8.2.10).
  *
  * The validators read foreign input: they never throw and return `{ ok: false, kind }` with a fixed
  * kind that never quotes the input (plan A22), so a caller can log the kind. This module imports
- * nothing but the one session-id rule (`src/claude/session-id.ts`, which imports nothing; ruled by
- * the plan owner) and uses nothing the page's type check would not know (no `node:` modules).
+ * only `src/claude/session-id.ts`, `src/claude/chat-types.ts` (the agent-id rule, the chat's types)
+ * and `src/claude/permission-request.ts` (the answer panel's limits and types), which import only
+ * each other, and uses nothing the page's type check would not know (no `node:` modules).
  */
 import { isAgentId } from '../claude/chat-types.ts';
 import type { ChatMessage } from '../claude/chat-types.ts';
+import { MAX_LABEL_BYTES, MAX_OPTIONS, MAX_QUESTIONS } from '../claude/permission-request.ts';
+import type {
+  PromptOption,
+  PromptQuestion,
+  QuestionAnswer,
+  RequestView,
+} from '../claude/permission-request.ts';
 import { isSessionId } from '../claude/session-id.ts';
+
+export type { PromptOption, PromptQuestion, QuestionAnswer };
 
 /** Nanoseconds since the Unix epoch, as a decimal string (messages never carry `bigint`). */
 export type NsText = string;
@@ -275,6 +286,14 @@ export type ActMessage =
     }
   | { t: 'act'; id: number; kind: 'restart'; term: string; sessionId: string; flags?: string }
   | { t: 'act'; id: number; kind: 'send'; term: string; text: string }
+  | {
+      t: 'act';
+      id: number;
+      kind: 'answer';
+      session: string;
+      prompt: string;
+      decision: AnswerDecision;
+    }
   | { t: 'act'; id: number; kind: 'settings' }
   | {
       t: 'act';
@@ -316,6 +335,22 @@ export interface ThemeMessage {
   t: 'theme';
   theme: ThemePayload;
 }
+/** S2 8.2.10: the page's answer to a held prompt. */
+export type AnswerDecision =
+  | { kind: 'allow' }
+  | { kind: 'allow-always' }
+  | { kind: 'deny' }
+  | { kind: 'terminal' }
+  | { kind: 'answers'; answers: QuestionAnswer[] };
+interface PromptBase {
+  /** The held request's id: 16 lower-case hex digits. */
+  id: string;
+  /** The subagent that asks, or null for the main agent. */
+  agent: string | null;
+  agentType: string | null;
+}
+/** S2 8.2.10: a held permission request or AskUserQuestion of a session of the window. */
+export type PromptPayload = PromptBase & RequestView;
 /** One chat of the chat feed (S2 8.2.9): a session's main transcript, or one of its subagents'. */
 export interface ChatRefPayload {
   session: string;
@@ -1012,6 +1047,12 @@ export interface ChatFeedMessage {
   reset: boolean;
   messages: ChatMessage[];
 }
+/** S2 8.2.10: the prompt a session of the window holds now, or null when it holds none. */
+export interface PromptMessage {
+  t: 'prompt';
+  session: string;
+  prompt: PromptPayload | null;
+}
 export type ServerMessage =
   | ChallengeMessage
   | WelcomeMessage
@@ -1027,7 +1068,8 @@ export type ServerMessage =
   | SettingsMessage
   | UpdateMessage
   | EnvHintMessage
-  | ChatFeedMessage;
+  | ChatFeedMessage
+  | PromptMessage;
 
 /** Output frames (S2 8.2.3): byte 1, the channel as 4-byte big-endian, the record's bytes.
  *  RangeError for a channel that is not a whole number 0–2³²−1. */
@@ -1178,6 +1220,8 @@ const COUNT = wholeNumber(0, Number.MAX_SAFE_INTEGER);
 
 const BOOLEAN: Check = (value, where) =>
   typeof value === 'boolean' ? null : `${where}: wrong type`;
+/** S2 8.2.10: a held prompt's id. */
+const PROMPT_ID = matching(/^[0-9a-f]{16}$/);
 const STRING: Check = (value, where) => (typeof value === 'string' ? null : `${where}: wrong type`);
 const TRUE: Check = (value, where) => {
   if (typeof value !== 'boolean') return `${where}: wrong type`;
@@ -1279,6 +1323,36 @@ const SETTING_VALUE: Check = (value, where) => {
   return typeof value === 'string' ? PATH(value, where) : `${where}: wrong type`;
 };
 
+/** S2 8.2.10: the most UTF-8 bytes of a page's own answer and of its note. With 4 questions of 4
+ *  labels, every character escaped by JSON (six bytes), the largest `answer` is about 768 KiB, under
+ *  the WebSocket's message limit of 1 MiB. */
+export const ANSWER_TEXT_BYTES = 8 * 1024;
+const ANSWER_TEXT = text(ANSWER_TEXT_BYTES);
+const QUESTION_ANSWER = object({
+  labels: list(text(MAX_LABEL_BYTES), false, true, MAX_OPTIONS),
+  other: nullable(ANSWER_TEXT),
+  note: nullable(ANSWER_TEXT),
+});
+const PLAIN_DECISION = object({ kind: ANY });
+const ANSWERS_DECISION = object({
+  kind: ANY,
+  answers: list(QUESTION_ANSWER, true, false, MAX_QUESTIONS),
+});
+const DECISION: Check = (value, where) => {
+  if (!isObject(value)) return `${where}: wrong type`;
+  switch (value['kind']) {
+    case 'allow':
+    case 'allow-always':
+    case 'deny':
+    case 'terminal':
+      return PLAIN_DECISION(value, where);
+    case 'answers':
+      return ANSWERS_DECISION(value, where);
+    default:
+      return `${where}.kind: wrong value`;
+  }
+};
+
 const AREA = object({ cols: SIZE, rows: SIZE });
 /** A page's colours (`start.theme`, and follow-up F13's `theme`): exactly fg and bg, each a text. */
 const THEME = object({ fg: TEXT, bg: TEXT });
@@ -1341,6 +1415,15 @@ const ACTS: Readonly<Record<string, Check>> = {
     'flags',
   ]),
   send: object({ t: ANY, id: COUNT, kind: ANY, term: TERM, text: PROMPT }),
+  // The fork's answer panel (S2 8.2.10): a held prompt of a session, and the page's decision.
+  answer: object({
+    t: ANY,
+    id: COUNT,
+    kind: ANY,
+    session: SESSION,
+    prompt: PROMPT_ID,
+    decision: DECISION,
+  }),
   // F36 (S2 12.13): the settings screen. The key is a text; the table decides which it may be.
   settings: object({ t: ANY, id: COUNT, kind: ANY }),
   'setting-set': object({ t: ANY, id: COUNT, kind: ANY, key: TEXT, value: SETTING_VALUE }),
