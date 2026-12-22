@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import { visibleText as serverVisibleText } from '../../src/claude/permission-request.ts';
+import { ANSWER_TEXT_BYTES } from '../../src/window/protocol.ts';
 import type { PromptPayload, PromptQuestion } from '../../src/window/protocol.ts';
 import {
+  ANSWER_MAX_CHARS,
   agentLine,
   answerNote,
   answersOf,
@@ -101,6 +103,11 @@ describe('a question’s draft', () => {
     ]);
     assert.equal(answersOf([ONE], [{ labels: ['Red'], other: 'Teal', note: '' }]), null);
   });
+});
+
+test('an own answer or a note the page takes fits the act’s limit at 3 UTF-8 bytes a unit', () => {
+  assert.ok(ANSWER_MAX_CHARS * 3 <= ANSWER_TEXT_BYTES);
+  assert.ok((ANSWER_MAX_CHARS + 1) * 3 > ANSWER_TEXT_BYTES);
 });
 
 describe('the characters that can hide or reorder text', () => {

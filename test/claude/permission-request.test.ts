@@ -251,16 +251,16 @@ describe('the questions a page can answer', () => {
   const question = (n: number, options: unknown[]) => ({ question: `q${n}?`, options });
   const labels = (count: number) => Array.from({ length: count }, (_, i) => ({ label: `o${i}` }));
 
-  test('up to what a page’s answer carries: 16 questions, 64 options, labels of 4096 UTF-8 bytes', () => {
-    const most = Array.from({ length: 16 }, (_, n) => question(n, labels(64)));
+  test('up to what a page’s answer carries: 4 questions, 4 options, labels of 4096 UTF-8 bytes', () => {
+    const most = Array.from({ length: 4 }, (_, n) => question(n, labels(4)));
     assert.equal(ask(most).view?.kind, 'question');
     assert.equal(ask([question(0, [{ label: 'é'.repeat(2048) }])]).view?.kind, 'question');
   });
 
   test('more than that, or a label a page cannot send back, and no page is asked', () => {
     for (const [why, questions] of [
-      ['17 questions', Array.from({ length: 17 }, (_, n) => question(n, labels(1)))],
-      ['65 options', [question(0, labels(65))]],
+      ['5 questions', Array.from({ length: 5 }, (_, n) => question(n, labels(1)))],
+      ['5 options', [question(0, labels(5))]],
       ['a label of 4098 bytes', [question(0, [{ label: 'é'.repeat(2049) }])]],
       ['a lone surrogate', [question(0, [{ label: 'a\ud800' }])]],
       ['a bidirectional control in a label', [question(0, [{ label: 'Yes\u202e' }])]],

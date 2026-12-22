@@ -157,9 +157,9 @@ export const visibleText = (text: string): string =>
     (c) => `<U+${c.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}>`,
   );
 
-/** The most questions, and options of one question, a page's answer carries. */
-export const MAX_QUESTIONS = 16;
-export const MAX_OPTIONS = 64;
+/** The most questions, and options of one question, a page's answer carries: Claude Code's own. */
+export const MAX_QUESTIONS = 4;
+export const MAX_OPTIONS = 4;
 /** The most UTF-8 bytes of an option's label a page's answer carries. */
 export const MAX_LABEL_BYTES = 4096;
 

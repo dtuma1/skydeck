@@ -3,6 +3,12 @@ import { describe, test } from 'node:test';
 
 import { isSessionId } from '../../src/claude/launch.ts';
 import {
+  MAX_LABEL_BYTES,
+  MAX_OPTIONS,
+  MAX_QUESTIONS,
+} from '../../src/claude/permission-request.ts';
+import {
+  ANSWER_TEXT_BYTES,
   encodeOutputFrame,
   parseControlRequest,
   parsePageMessage,
@@ -1659,22 +1665,46 @@ describe("parsePageMessage: the answer panel's act answer (S2 8.2.10)", () => {
     refused(page({ ...base, decision: { kind: 'allow', updatedPermissions: [] } }));
     refused(page({ ...base, decision: 'allow' }));
   });
-  test('answers: one to sixteen, each its distinct labels, its own answer and its note', () => {
+  test('answers: one to four, each its distinct labels, its own answer and its note', () => {
     const one = { labels: ['A'], other: null, note: null };
     const answers = (list: unknown[]) => ({
       ...base,
       decision: { kind: 'answers', answers: list },
     });
     refused(page(answers([])));
-    refused(page(answers(Array.from({ length: 17 }, () => one))));
+    refused(page(answers(Array.from({ length: 5 }, () => one))));
     refused(page(answers([{ ...one, labels: ['A', 'A'] }])));
     refused(page(answers([{ ...one, labels: 'A' }])));
     refused(page(answers([{ labels: ['A'], other: null }])));
-    refused(page(answers([{ ...one, other: 'x'.repeat(64 * 1024 + 1) }])));
+    refused(page(answers([{ ...one, other: 'x'.repeat(ANSWER_TEXT_BYTES + 1) }])));
+    refused(page(answers([{ ...one, note: 'x'.repeat(ANSWER_TEXT_BYTES + 1) }])));
+    refused(page(answers([{ ...one, labels: ['A', 'B', 'C', 'D', 'E'] }])));
     refused(page(answers([{ ...one, updatedInput: {} }])));
     assert.equal(
-      parsePageMessage(JSON.stringify(answers(Array.from({ length: 16 }, () => one)))).ok,
+      parsePageMessage(JSON.stringify(answers(Array.from({ length: 4 }, () => one)))).ok,
       true,
+    );
+  });
+  test('the largest answer it takes fits well within one WebSocket message', () => {
+    const escaped = (bytes: number, tag: number) =>
+      '\u0001'.repeat(bytes - 1) + String.fromCharCode(0x41 + tag);
+    const answer = (n: number) => ({
+      labels: Array.from({ length: MAX_OPTIONS }, (_, i) => escaped(MAX_LABEL_BYTES, i)),
+      other: escaped(ANSWER_TEXT_BYTES, n),
+      note: escaped(ANSWER_TEXT_BYTES, n),
+    });
+    const largest = JSON.stringify({
+      ...base,
+      id: Number.MAX_SAFE_INTEGER,
+      decision: {
+        kind: 'answers',
+        answers: Array.from({ length: MAX_QUESTIONS }, (_, n) => answer(n)),
+      },
+    });
+    assert.equal(parsePageMessage(largest).ok, true);
+    assert.ok(
+      Buffer.byteLength(largest) < MAX_MESSAGE * 0.8,
+      `${Buffer.byteLength(largest)} bytes`,
     );
   });
 });

@@ -1322,8 +1322,11 @@ const SETTING_VALUE: Check = (value, where) => {
   return typeof value === 'string' ? PATH(value, where) : `${where}: wrong type`;
 };
 
-/** S2 8.2.10: the size of a page's own text in an answer. */
-const ANSWER_TEXT = text(NOTE_LIMIT);
+/** S2 8.2.10: the most UTF-8 bytes of a page's own answer and of its note. With 4 questions of 4
+ *  labels, every character escaped by JSON (six bytes), the largest `answer` is about 768 KiB, under
+ *  the WebSocket's message limit of 1 MiB. */
+export const ANSWER_TEXT_BYTES = 8 * 1024;
+const ANSWER_TEXT = text(ANSWER_TEXT_BYTES);
 const QUESTION_ANSWER = object({
   labels: list(text(MAX_LABEL_BYTES), false, true, MAX_OPTIONS),
   other: nullable(ANSWER_TEXT),
