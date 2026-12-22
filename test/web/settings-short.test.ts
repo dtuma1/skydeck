@@ -1,7 +1,7 @@
 // Follow-up F39's short settings screen (web/settings-short.js), held against the server's table
-// (src/window/settings.ts): its four groups and eleven controls in order (the fourth group,
+// (src/window/settings.ts): its four groups and twelve controls in order (the fourth group,
 // Updates, is F38's; issue #184's Copy on select, the shell startup file hint and issue #236's
-// Tell sessions about skydeck doctor in The window;
+// Tell sessions about skydeck doctor and New sessions start in in The window;
 // Web addresses in replies in Links), under plain labels; every
 // key it names is a changeable one of the server's table, a choice's words name exactly the values
 // the server takes and a switch's two sides the two it takes (of a key that is true or false, the
@@ -17,7 +17,7 @@ import { advancedText } from '../../web/settings-text.js';
 
 const isKey = (key: string): key is SettingKey => Object.hasOwn(SETTINGS, key);
 
-test('four groups, eleven controls, in this order, under plain labels', () => {
+test('four groups, twelve controls, in this order, under plain labels', () => {
   assert.deepEqual(
     SHORT.map((group) => [group.title, group.entries.map((entry) => entry.label)]),
     [
@@ -31,6 +31,7 @@ test('four groups, eleven controls, in this order, under plain labels', () => {
           'Copy on select',
           'Shell startup file hint',
           'Tell sessions about skydeck doctor',
+          'New sessions start in',
         ],
       ],
       ['Updates', ['Check for updates']],
@@ -51,6 +52,7 @@ test('four groups, eleven controls, in this order, under plain labels', () => {
       'window.copyOnSelect',
       'window.envHint',
       'window.sessionHint',
+      'window.newDir',
       'window.updateCheck',
     ],
   );
@@ -90,6 +92,7 @@ test('no label is a key name, and a hint is one short line', () => {
       'Copy on select',
       'Shell startup file hint',
       'Tell sessions about skydeck doctor',
+      'New sessions start in',
     ],
   );
 });
@@ -141,6 +144,7 @@ test('every key is a changeable one of the server’s table, named once, its con
       ['window.copyOnSelect', 'switch'],
       ['window.envHint', 'switch'],
       ['window.sessionHint', 'switch'],
+      ['window.newDir', 'text'],
       ['window.updateCheck', 'choice'],
     ],
   );

@@ -51,6 +51,7 @@ const CHANGEABLE = [
   'window.webAddresses',
   'window.envHint',
   'window.sessionHint',
+  'window.newDir',
 ];
 const SHOWN_ONLY = [
   'claudeCommand',
@@ -75,6 +76,7 @@ const AT_ONCE = [
   'window.webAddresses',
   'window.envHint',
   'window.sessionHint',
+  'window.newDir',
 ];
 
 /** Every key of a Config as config.json names it: `<key>`, or `<object>.<key>` one level down. */
@@ -826,6 +828,7 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
       'window.webAddresses': 'text',
       'window.envHint': 'off',
       'window.sessionHint': 'off',
+      'window.newDir': dirname(w.path),
     };
     assert.deepEqual(Object.keys(values), AT_ONCE);
     for (const [key, value] of Object.entries(values)) {
@@ -899,6 +902,43 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
     assert.equal(setting(w.settings.payload(), 'window.sessionHint').pending, false);
     assert.equal(w.settings.reset('window.sessionHint').ok, true);
     assert.equal(w.d.deck.config.window.sessionHint, 'on');
+  });
+
+  test('window.newDir: null by default; an existing absolute directory is written to the file and is in the running configuration at once; one the new form would refuse is refused, nothing changed; empty is back to none', (t) => {
+    const w = world(t, { prRefreshMinutes: 7 });
+    const shown = setting(w.settings.payload(), 'window.newDir');
+    assert.deepEqual(
+      [shown.value, shown.inFile, shown.control, shown.nullable],
+      [null, false, 'text', true],
+    );
+    const dir = join(dirname(w.path), 'work');
+    mkdirSync(dir);
+    assert.equal(w.settings.set('window.newDir', dir).ok, true);
+    assert.deepEqual(w.json(), { prRefreshMinutes: 7, window: { newDir: dir } });
+    assert.equal(w.d.deck.config.window.newDir, dir);
+    assert.equal(setting(w.settings.payload(), 'window.newDir').pending, false);
+
+    const file = join(dirname(w.path), 'a-file');
+    writeFileSync(file, '');
+    const cases: [string, string][] = [
+      ['work', '"window.newDir" must be an absolute path or null'],
+      ['~/work', '"window.newDir" must be an absolute path or null'],
+      [join(dir, 'gone'), `the directory ${join(dir, 'gone')} does not exist`],
+      [file, `the directory ${file} does not exist`],
+    ];
+    for (const [value, message] of cases) {
+      const outcome = w.settings.set('window.newDir', value);
+      assert.deepEqual([outcome.ok, outcome.ok ? null : outcome.error], [false, message], value);
+      assert.deepEqual(w.json(), { prRefreshMinutes: 7, window: { newDir: dir } }, value);
+      assert.equal(w.d.deck.config.window.newDir, dir, value);
+    }
+
+    assert.equal(w.settings.set('window.newDir', null).ok, true);
+    assert.equal(w.d.deck.config.window.newDir, null);
+    assert.equal(w.settings.set('window.newDir', dir).ok, true);
+    assert.equal(w.settings.reset('window.newDir').ok, true);
+    assert.deepEqual(w.json(), { prRefreshMinutes: 7 });
+    assert.equal(w.d.deck.config.window.newDir, null);
   });
 
   test('window.updateCheck: the four values, "hourly" by default; each is saved to the file and applies at once', (t) => {

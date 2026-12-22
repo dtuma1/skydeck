@@ -582,7 +582,7 @@ export function refuseResumeFlags(flags: readonly string[]): void {
  * absolute", "… does not exist" (nothing there, or no directory: a file), "… cannot be checked
  * (<reason>)". The directory is sanitised in the message: the window's form passes what was typed.
  */
-function refuseDirectory(files: Files, dir: string): void {
+export function refuseDirectory(files: Files, dir: string): void {
   const shown = sanitize(dir);
   if (!isAbsolute(dir)) {
     throw new UsageError(`the directory ${shown} is not absolute`);

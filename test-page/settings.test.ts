@@ -1,6 +1,6 @@
 // The settings screen in the page (follow-up F36, issue #164; S2 12.13): opened by the title bar's
 // gear (F39) and by the switcher's `> settings`. F39's short screen: four groups (the fourth,
-// Updates, F38's), eleven controls (issue #184's Copy on select; Web addresses in replies; the shell startup file hint; #236's Tell sessions about skydeck doctor) under plain labels, each saved as it is picked, a refusal beside it, `after a restart`; then the
+// Updates, F38's), twelve controls (issue #184's Copy on select; Web addresses in replies; the shell startup file hint; #236's Tell sessions about skydeck doctor; New sessions start in) under plain labels, each saved as it is picked, a refusal beside it, `after a restart`; then the
 // closed Advanced, which holds F36's screen of every other setting: the file's path on top, each
 // setting in the server's order under its group, a changeable one in a control that fits it with
 // Save and Default, a shown-only one as text with what it names; a save, a refusal beside the
@@ -11,6 +11,7 @@
 // home.
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 
 import type { Page } from 'playwright';
@@ -257,6 +258,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
         'window.webAddresses',
         'window.envHint',
         'window.sessionHint',
+        'window.newDir',
       ]) {
         assert.ok(!drawn.keys.includes(key), `${key} is on the short screen, not in Advanced`);
       }
@@ -896,7 +898,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
     },
   );
   await t.test(
-    'the short screen (F39): four groups, eleven controls (F38: Updates; #184: Copy on select; Web addresses in replies; the shell startup file hint; #236: Tell sessions about skydeck doctor) under plain labels, each showing the file’s value; a hint only under eight (#204: Mode); `after a restart` beside Keep WSL running; no Save, no Default, no line about the default, the file or when a change applies',
+    'the short screen (F39): four groups, twelve controls (F38: Updates; #184: Copy on select; Web addresses in replies; the shell startup file hint; #236: Tell sessions about skydeck doctor; New sessions start in) under plain labels, each showing the file’s value; a hint only under nine (#204: Mode); `after a restart` beside Keep WSL running; no Save, no Default, no line about the default, the file or when a change applies',
     async (t) => {
       const l = await launched(t, chromium, {
         config: {
@@ -1033,6 +1035,14 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
               control: 'checkbox switch',
               value: true,
               hint: ['One line of context when a session starts in the window.'],
+              mark: [],
+            },
+            {
+              label: 'New sessions start in',
+              labelled: true,
+              control: 'text',
+              value: '',
+              hint: ['An absolute path. Empty: the selected or latest session’s.'],
               mark: [],
             },
           ],
@@ -1178,6 +1188,54 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
         await shortSays(l.page, 'window.sessionHint', 'Saved.');
         assert.equal(await sets(), saved + 1, value);
       }
+      assert.deepEqual(l.problems, []);
+    },
+  );
+
+  await t.test(
+    'New sessions start in: an existing directory is saved on Enter and the new form then starts with it; one that does not exist is refused beside the field, nothing changed; empty is none again',
+    async (t) => {
+      const l = await launched(t, chromium);
+      const dir = dirname(l.d.deck.places.configPath);
+      const windowOf = (): Record<string, unknown> =>
+        (configOf(l)['window'] ?? {}) as Record<string, unknown>;
+      await l.page.locator('#settings-button').click();
+      await opened(l.page);
+      const field = l.page.locator(shortControl('window.newDir'));
+      assert.equal(await field.inputValue(), '');
+
+      await field.fill(join(dir, 'gone'));
+      await field.press('Enter');
+      await shortSays(l.page, 'window.newDir', `the directory ${join(dir, 'gone')} does not exist`);
+      assert.equal(Object.hasOwn(windowOf(), 'newDir'), false, 'nothing changed');
+
+      await field.fill(dir);
+      await field.press('Enter');
+      await shortSays(l.page, 'window.newDir', 'Saved.');
+      assert.equal(windowOf()['newDir'], dir);
+
+      await l.page.keyboard.press('Escape');
+      await until(
+        async () =>
+          (await readPage(l.page, () => document.getElementById('settings')?.hidden, null)) ===
+          true,
+        'the settings screen is closed',
+      );
+      await until(async () => {
+        await l.page.keyboard.press('Control+Shift+N');
+        await l.page.waitForSelector('#right-zone[data-pane="new"]', { state: 'attached' });
+        const shown = await l.page.inputValue('#cards input[name="directory"]');
+        await l.page.keyboard.press('Escape');
+        await l.page.waitForSelector('#right-zone[data-pane="new"]', { state: 'detached' });
+        return shown === dir;
+      }, 'the new form opened after the next list starts with the saved directory');
+
+      await l.page.locator('#settings-button').click();
+      await opened(l.page);
+      await field.fill('');
+      await field.press('Enter');
+      await shortSays(l.page, 'window.newDir', 'Saved.');
+      assert.equal(windowOf()['newDir'], null);
       assert.deepEqual(l.problems, []);
     },
   );

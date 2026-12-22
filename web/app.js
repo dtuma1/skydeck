@@ -3048,7 +3048,7 @@ function render() {
       carry.render(pane.row, selected?.carryOver ?? null);
       break;
     case 'new':
-      // The selected session's directory (S2 12.6) and, F28, its group as the Group field's chip:
+      // `window.newDir`, else the selected session's directory (S2 12.6) and, F28, its group as the Group field's chip:
       // a hidden selection's too while a terminal of the window shows it (E13; review 2, ruled),
       // since its header was what the user saw (new-form-text.js).
       cards.header(null, null, null, listNow);

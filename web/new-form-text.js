@@ -9,8 +9,8 @@ import { sessionRow } from './pane.js';
 
 /**
  * @typedef {object} NewFormDefaults
- * @property {string} dir the Directory field's text: the session's directory, else the most
- *   recent known one, else ''
+ * @property {string} dir the Directory field's text: the list's `newDir` (the setting), else the
+ *   session's directory, else the most recent known one, else ''
  * @property {string[]} dirs the known project directories, most recent first (the list's `dirs`)
  * @property {string | null} group the group the session is in, as the list shows it (its stored
  *   group, or the key at the start of its title); null when there is no such session or it is in
@@ -100,7 +100,7 @@ export function newFormDefaults(list, selected) {
   const own = shown(row?.group ?? null);
   const others = listedGroups(list).filter((one) => one !== own);
   return {
-    dir: row?.dir ?? dirs[0] ?? '',
+    dir: list?.newDir ?? row?.dir ?? dirs[0] ?? '',
     dirs,
     group: own,
     groups: own === null ? others : [own, ...others],

@@ -39,6 +39,9 @@ export interface WindowConfig {
    *  tells a session at its start that its environment is a copy (design 5.1); `off`: it gets
    *  SKYDECK_WINDOW=quiet, and the hook says nothing. Read at each start. */
   sessionHint: 'on' | 'off';
+  /** S2 12.6: the directory the window's new form always starts with, an absolute path; null:
+   *  the selected session's, else the most recent one. */
+  newDir: string | null;
 }
 
 /**
@@ -98,6 +101,7 @@ export const DEFAULT_CONFIG: Config = {
     webAddresses: 'links',
     envHint: 'on',
     sessionHint: 'on',
+    newDir: null,
   },
 };
 
@@ -245,7 +249,7 @@ function readStatusRules(value: unknown, fail: (problem: string) => never): Tick
  * `keepAlive` neither "wsl" nor "off", `links` neither "default" nor "edge", `updateCheck` not
  * "off", "15min", "hourly" or "daily" (F38), `copyOnSelect` neither true nor false (issue #184),
  * `webAddresses` neither "links" nor "text" (S2 7.4), `envHint` neither "on" nor "off" (S2 5.2),
- * `sessionHint` neither "on" nor "off" (S2 7.4).
+ * `sessionHint` neither "on" nor "off" (S2 7.4), `newDir` neither null nor an absolute path (S2 12.6).
  *
  * `claudeHome`, `ticketUrl` and `wezterm.domain` may also be `null`, which is their default; an
  * empty `wezterm.domain` is an error like an empty `claudeCommand`.
@@ -418,6 +422,12 @@ export function parseConfig(text: string, source: string): Config {
                 fail('"window.sessionHint" must be "on" or "off"');
               }
               config.window.sessionHint = item;
+              break;
+            case 'newDir':
+              if (item !== null && (typeof item !== 'string' || !isAbsolute(item))) {
+                fail('"window.newDir" must be an absolute path or null');
+              }
+              config.window.newDir = item;
               break;
             default:
               fail(`unknown key "window.${name}"`);

@@ -74,7 +74,7 @@ function caption(group: string, at: number): ClosedStackPayload {
 /** A list of `sections` (Open alone when given rows), its `dirs` and its `selectedRow`. */
 function listOf(
   sections: SectionPayload[] | RowPayload[],
-  more: { dirs?: string[]; selectedRow?: RowPayload | null } = {},
+  more: { dirs?: string[]; selectedRow?: RowPayload | null; newDir?: string | null } = {},
 ): ListMessage {
   const parts = sections.every((one) => 'rows' in one)
     ? (sections as SectionPayload[])
@@ -91,6 +91,7 @@ function listOf(
     selected: null,
     dirs: more.dirs ?? DIRS,
     ...(more.selectedRow === undefined ? {} : { selectedRow: more.selectedRow }),
+    ...(more.newDir === undefined ? {} : { newDir: more.newDir }),
   };
 }
 
@@ -303,4 +304,18 @@ test('the input is not changed, and the answer holds arrays of its own', () => {
   made.dirs.push('/x');
   made.groups.push('y');
   assert.deepEqual(newFormDefaults(frozen, S1).dirs, DIRS);
+});
+
+test("the setting's directory wins over the selection's and the most recent one; null is none set", () => {
+  const listed = grouped(S1, 'ABC-123', 'title');
+  const set = listOf([listed, row(S2)], { newDir: '/srv/default' });
+  assert.deepEqual(newFormDefaults(set, S1), {
+    dir: '/srv/default',
+    dirs: DIRS,
+    group: 'ABC-123',
+    groups: ['ABC-123'],
+  });
+  assert.equal(newFormDefaults(set, null).dir, '/srv/default');
+  assert.equal(newFormDefaults(listOf([listed], { newDir: null }), S1).dir, listed.dir);
+  assert.equal(newFormDefaults(listOf([listed], { newDir: null }), null).dir, '/home/u/recent');
 });

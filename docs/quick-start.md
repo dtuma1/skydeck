@@ -133,7 +133,8 @@ change its height. `exit` closes it, and it ends when its session ends.
 ### Start a new session
 
 Press **Ctrl+Shift+N**. The form "New session" asks for a Directory (a full path such as
-`/home/you/work/shop`; it starts with the folder of the selected session), an optional Label and
+`/home/you/work/shop`; it starts with the folder of the selected session, or with the one set in
+Settings under `New sessions start in`), an optional Label and
 Group, and Flags for claude. **Start** opens it in the window.
 
 ### Bring an old session back
