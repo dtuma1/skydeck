@@ -153,9 +153,10 @@ test('the answer panel above the composer', async (t) => {
       assert.match((await panel(l).locator('.answer-rules').textContent()) ?? '', /Bash\(ls:\*\)/);
       assert.equal(await l.page.locator('#chat .composer-input').isDisabled(), true);
       assert.match(
-        (await l.page.locator('#chat .composer-note').textContent()) ?? '',
+        (await l.page.locator('#chat .composer-input').getAttribute('placeholder')) ?? '',
         /Answer it above, or in the terminal/,
       );
+      assert.equal(await l.page.locator('#chat .composer-note').isVisible(), false);
 
       await panel(l).getByRole('button', { name: 'Allow always' }).click();
       const sent = await nthAnswer(l, 1);
@@ -219,6 +220,10 @@ test('the answer panel above the composer', async (t) => {
       await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
       assert.equal(await panel(l).locator('.answer-title').textContent(), 'Claude asks');
       assert.equal(await panel(l).locator('.answer-agent').textContent(), 'asked by Explore');
+      assert.equal(
+        await l.page.locator('#chat .composer-input').getAttribute('placeholder'),
+        'A subagent asks something. Answer it above.',
+      );
       const submit = panel(l).getByRole('button', { name: 'Submit' });
       assert.equal(await submit.isDisabled(), true);
 

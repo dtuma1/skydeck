@@ -3016,7 +3016,11 @@ function render() {
   markFocusZone();
   chat.show(chatView === 'chat' ? chatId : null, chatView === 'chat' && isBusy(paneRow));
   answerPanel.show(chatView === 'chat' ? chatId : null, prompt);
-  composer.show(chatView === 'chat' ? chatId : null, pane, prompt !== null);
+  composer.show(
+    chatView === 'chat' ? chatId : null,
+    pane,
+    prompt === null ? null : prompt.agent === null ? 'main' : 'subagent',
+  );
   terminalView.show(pane.kind === 'terminal' ? pane.term : null);
   cards.hide();
   switch (pane.kind) {
