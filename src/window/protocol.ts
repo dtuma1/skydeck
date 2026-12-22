@@ -13,8 +13,9 @@
  *
  * The validators read foreign input: they never throw and return `{ ok: false, kind }` with a fixed
  * kind that never quotes the input (plan A22), so a caller can log the kind. This module imports
- * nothing but the one session-id rule (`src/claude/session-id.ts`, which imports nothing; ruled by
- * the plan owner) and uses nothing the page's type check would not know (no `node:` modules).
+ * only `src/claude/session-id.ts`, `src/claude/chat-types.ts` (the agent-id rule, the chat's types)
+ * and `src/claude/permission-request.ts` (the answer panel's limits and types), which import only
+ * each other, and uses nothing the page's type check would not know (no `node:` modules).
  */
 import { isAgentId } from '../claude/chat-types.ts';
 import type { ChatMessage } from '../claude/chat-types.ts';
