@@ -4,7 +4,7 @@
 // whose row cannot be saved stays in the spool for the next refresh, and the reason is recorded
 // for doctor (problems.ts). A failure of the database as a whole (isDatabaseFailure) is not about
 // one file and ends the command at once.
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 import { SpoolParseError, parseSpoolFile } from '../claude/hookinput.ts';
 import type { SpoolEvent } from '../claude/hookinput.ts';
@@ -53,6 +53,24 @@ const LINK_KINDS: Readonly<Partial<Record<SpoolEvent['detail'], LinkKind>>> = {
  * its file is removed; a kept one counts as ingested. Each such problem is recorded in kv
  * `ingest_problems` (replaced on every run).
  */
+/**
+ * What a recorded `--settings` value is stored as: the server's own file is dropped, a copy is the
+ * user's value it was made of (dropped when that is gone), any other value is the user's.
+ */
+export function storedSettingsValue(deck: Deck): (value: string) => string | null {
+  const { files } = deck.platform;
+  const { hookSettings, hookSettingsDir } = deck.places;
+  return (value) => {
+    if (value === hookSettings) return null;
+    if (dirname(value) !== hookSettingsDir || !value.endsWith('.json')) return value;
+    try {
+      return files.readText(`${value.slice(0, -'.json'.length)}.flag`);
+    } catch {
+      return null;
+    }
+  };
+}
+
 export function ingestSpool(deck: Deck): IngestResult {
   const { files } = deck.platform;
   const { spoolDir } = deck.places;
@@ -73,7 +91,11 @@ export function ingestSpool(deck: Deck): IngestResult {
       if (read === null) {
         continue; // gone: another skydeck took it
       }
-      parsed.push({ name, path, event: parseSpoolFile(name, read, (p) => files.stat(p) !== null) });
+      parsed.push({
+        name,
+        path,
+        event: parseSpoolFile(name, read, (p) => files.stat(p) !== null, storedSettingsValue(deck)),
+      });
     } catch (error) {
       result.bad++;
       if (moveToBad(deck, name, describeError(error), problems)) {

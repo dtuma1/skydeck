@@ -62,6 +62,7 @@ import { createLaunches } from './launches.ts';
 import type { Launched } from './launches.ts';
 import type { PrFetches } from './pr-fetches.ts';
 import type { Sends } from './send.ts';
+import type { Prompts } from './prompts.ts';
 import type { Shells } from './shells.ts';
 import type { TicketFetches } from './ticket-fetches.ts';
 import { parsePageMessage } from './protocol.ts';
@@ -138,6 +139,9 @@ export interface ActionDeps {
   /** Fork plan unit 3 (S2 12.6): `act send`, a prompt typed into a session's terminal (send.ts,
    *  one per server). Absent: the kind answers "skydeck cannot do that action". */
   sends?: Pick<Sends, 'send'>;
+  /** Fork plan unit 4 (S2 8.2.10): `act answer`, the page's answer to a held prompt (prompts.ts,
+   *  one per server). Absent: the kind answers "skydeck cannot do that action". */
+  prompts?: Pick<Prompts, 'answer'>;
 }
 
 /** A result without its `t` and `id`, which `act` adds. */
@@ -597,6 +601,11 @@ export function createActions(deps: ActionDeps): ActionHandler {
         return sent.kind === 'typed'
           ? { ...refusal(sent.error), typed: true }
           : refusal(sent.error);
+      }
+      case 'answer': {
+        if (deps.prompts === undefined) return refusal(NOT_AN_ACTION);
+        const answered = deps.prompts.answer(action.session, action.prompt, action.decision);
+        return answered.ok ? DONE : refusal(answered.error);
       }
       case 'settings':
         return deps.settings === undefined

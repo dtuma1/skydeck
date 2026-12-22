@@ -52,6 +52,15 @@ import type { Launched } from './launches.ts';
 import { rotateLog, serverLog } from './log.ts';
 import { createNotifier } from './notify.ts';
 import { createPageMark } from './page-mark.ts';
+import {
+  createLaunchSettings,
+  HOOK_PATH,
+  hookGroup,
+  hookRoute,
+  loadHookToken,
+  writeHookSettings,
+} from './permission-hook.ts';
+import { createPrompts } from './prompts.ts';
 import { createPages } from './pages.ts';
 import type { PageState, Pages } from './pages.ts';
 import { formatPidLine, parsePidLine } from './pidline.ts';
@@ -167,6 +176,8 @@ const IN_CLAUDE_CODE =
   "the window's server is not started from inside a Claude Code session: every session in the window would inherit that session's environment; run skydeck window in a terminal of your own";
 /** A21: a server id is 16 hex characters from 8 random bytes. */
 const SERVER_ID_BYTES = 8;
+/** S2 8.2.10: a held prompt's id is 16 hex characters from 8 random bytes. */
+const PROMPT_ID_BYTES = 8;
 /** The server's own store connection waits this long for another process's write lock (ruled). */
 const BUSY_TIMEOUT_MS = 250;
 /** S2 5.2, 14 (ruled): the line of a start that met a store another process keeps locked. */
@@ -498,6 +509,30 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
 
     const serverId = Buffer.from(platform.randomBytes(SERVER_ID_BYTES)).toString('hex');
     let boundPort = 0;
+    let hookToken: string | null = null;
+    try {
+      hookToken = loadHookToken(fs, deck.places.hookToken, platform.randomBytes);
+    } catch (error) {
+      log(`hook: the permission hook's token could not be read (${failureKind(error)})`);
+    }
+    let hookReady = false;
+    const prompts = createPrompts(
+      {
+        clock,
+        changed: (session) => {
+          pages.prompt({ t: 'prompt', session, prompt: prompts.current(session) });
+        },
+        log: quietLog,
+      },
+      () => Buffer.from(platform.randomBytes(PROMPT_ID_BYTES)).toString('hex'),
+    );
+    const launchSettings = createLaunchSettings({
+      files: fs,
+      file: deck.places.hookSettings,
+      dir: deck.places.hookSettingsDir,
+      group: () => (hookReady && hookToken !== null ? hookGroup(boundPort, hookToken) : null),
+      log: quietLog,
+    });
     const interop = createInteropFrom(
       platform,
       files,
@@ -611,6 +646,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
           // Issue #236 (S2 7.4): read at each start, as `hyperlinks` is.
           sessionHint: () => deck.config.window.sessionHint === 'on',
           build,
+          argvFor: (argv, cwd, term) => launchSettings.argvFor(argv, cwd, term),
           // F44 (S2 7.6): a terminal opened for a parked session gives its number up in the step
           // that spawns it.
           listed: () => {
@@ -882,6 +918,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       },
       shells,
       sends,
+      prompts,
     });
     // Plan C7, S2 8.2.6: what a terminal the server opens for a command or a restore starts at —
     // the area the page that had focus last reported, read when the terminal is opened.
@@ -1058,8 +1095,31 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       colours: (theme) => {
         themeFile.report(theme);
       },
+      prompts: () =>
+        prompts
+          .sessions()
+          .map((session) => ({ t: 'prompt', session, prompt: prompts.current(session) })),
     });
+    /** S2 8.2.10: whether a terminal of the window runs the session now. */
+    const runsInWindow = (session: string): boolean =>
+      created
+        .list()
+        .some(
+          (term) =>
+            (term.sessionId ?? term.expectedSessionId) === session &&
+            (term.state === 'running' || term.state === 'reconnecting'),
+        );
+    const lookAtPrompts = (): void => {
+      prompts.look((session) => ({
+        status:
+          liveStatusOf(deck.platform.files, deck.platform.proc, deck.places.claudeHome, session)
+            ?.status ?? null,
+        running: runsInWindow(session),
+      }));
+    };
     created.onChange(() => {
+      lookAtPrompts();
+      if (ready) launchSettings.sweep(new Set(created.list().map((term) => term.id)));
       fillFreedNumbers('change'); // #189: a number this change freed goes to one that waits first
       // #189 meets F44: a change inside the parked numbers' setting is pushed after its fill.
       if (parkedSyncing) pushHeld = true;
@@ -1106,6 +1166,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         created.flushSlots(); // F37: a write of the moved slots that failed; it never throws
         fillFreedNumbers('refresh'); // #189: before the freeze, which then keeps the rows there
         tookOpen(true); // F42: the kept order and the restore's order take Open; it never throws
+        lookAtPrompts();
       },
       // F44: an act's write (reloadNow) sets the numbers before the lists go out; it never throws.
       afterReload: parkedNow,
@@ -1125,7 +1186,21 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       const http = await platform.net.listenHttp(
         { host: '127.0.0.1', port },
         {
-          request: httpHandler(assets, () => boundPort),
+          request: httpHandler(
+            assets,
+            () => boundPort,
+            hookToken === null
+              ? {}
+              : {
+                  [HOOK_PATH]: hookRoute({
+                    port: () => boundPort,
+                    token: hookToken,
+                    prompts,
+                    running: runsInWindow,
+                    log: quietLog,
+                  }),
+                },
+          ),
           upgrade: (req, socket, head) => {
             pages.upgrade(req, socket, head);
           },
@@ -1133,6 +1208,14 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       );
       listeners.push(http);
       boundPort = http.port;
+      if (hookToken !== null) {
+        try {
+          writeHookSettings(fs, deck.places.hookSettings, boundPort, hookToken);
+          hookReady = true;
+        } catch (error) {
+          log(`hook: the permission hook's settings were not written (${failureKind(error)})`);
+        }
+      }
     } catch (error) {
       if (addressInUse(error)) {
         throw new ServeExit(
@@ -1287,6 +1370,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       await ticketFetches.idle(); // F19: likewise
       await updates.stop(); // F38: a running fetch gets SIGTERM, and up to 2 s; nothing is saved
       attending.seen.stop(); // no hold ends from now on (plan B 2.7)
+      prompts.stop();
       await control.close(); // no command reaches it any more; its file goes with it
       await pages.bye(reason); // then an upgrade is answered 503 until the port closes (task 17)
       for (const listener of listeners) {

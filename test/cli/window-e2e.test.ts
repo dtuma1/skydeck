@@ -21,7 +21,7 @@ import { until } from '../helpers/keeper.ts';
 import { S1 } from '../helpers/platform.ts';
 import { readRecords, waitForRecord } from '../helpers/standin.ts';
 import type { StandinRecord } from '../helpers/standin.ts';
-import { connectTestPage, serverSandbox, WAIT_MS } from '../helpers/window.ts';
+import { connectTestPage, serverSandbox, WAIT_MS, hooked } from '../helpers/window.ts';
 import type { ServerSandbox, TestServer } from '../helpers/window.ts';
 import { earlierId, restoreSandbox } from '../helpers/window-restore.ts';
 import type { RestoreSandbox } from '../helpers/window-restore.ts';
@@ -196,12 +196,15 @@ describe('resume and new with "terminal": "window", end to end (S2 11.4; plan C1
       const start = await startOf(d, S1);
       assert.deepEqual(
         start.argv,
-        buildResumeCommand({
-          claudeCommand: d.standin,
-          launch: null,
-          sessionId: S1,
-          label: null,
-        }).argv.slice(1),
+        hooked(
+          d,
+          buildResumeCommand({
+            claudeCommand: d.standin,
+            launch: null,
+            sessionId: S1,
+            label: null,
+          }).argv.slice(1),
+        ),
       );
       assert.equal(start.cwd, dir);
       assert.deepEqual(terminals(test), [S1], 'a terminal of the window');
@@ -242,12 +245,15 @@ describe('resume and new with "terminal": "window", end to end (S2 11.4; plan C1
     const start = await startOf(d, sessionId);
     assert.deepEqual(
       start.argv,
-      buildNewCommand({
-        claudeCommand: d.standin,
-        sessionId,
-        label: null,
-        extra: ['--model', 'opus'],
-      }).slice(1),
+      hooked(
+        d,
+        buildNewCommand({
+          claudeCommand: d.standin,
+          sessionId,
+          label: null,
+          extra: ['--model', 'opus'],
+        }).slice(1),
+      ),
     );
     assert.equal(start.cwd, dir);
     assert.ok(!run.asked.includes('POST /token'));

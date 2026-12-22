@@ -8,7 +8,8 @@
  * F36's are settings, setting-set and setting-default, the server's `settings` and the settings
  * screen's payload (S2 12.13); F38's are update-check and update-look, the server's `update` and
  * its payload (S2 16.5); issue #234's are env-hint-seen and the server's `env-hint` (S2 5.2); the
- * fork's chat feed's are `chat-watch` and the server's `chat` (S2 8.2.9; docs/plans/chat-view.md).
+ * fork's chat feed's are `chat-watch` and the server's `chat` (S2 8.2.9; docs/plans/chat-view.md);
+ * the fork's answer panel's are `act answer` and the server's `prompt` (S2 8.2.10).
  *
  * The validators read foreign input: they never throw and return `{ ok: false, kind }` with a fixed
  * kind that never quotes the input (plan A22), so a caller can log the kind. This module imports
@@ -275,6 +276,14 @@ export type ActMessage =
     }
   | { t: 'act'; id: number; kind: 'restart'; term: string; sessionId: string; flags?: string }
   | { t: 'act'; id: number; kind: 'send'; term: string; text: string }
+  | {
+      t: 'act';
+      id: number;
+      kind: 'answer';
+      session: string;
+      prompt: string;
+      decision: AnswerDecision;
+    }
   | { t: 'act'; id: number; kind: 'settings' }
   | {
       t: 'act';
@@ -316,6 +325,55 @@ export interface ThemeMessage {
   t: 'theme';
   theme: ThemePayload;
 }
+/** S2 8.2.10: what a page answers to one question of an AskUserQuestion, in the question's order. */
+export interface QuestionAnswer {
+  /** The labels of the picked options, each once. */
+  labels: string[];
+  /** The user's own answer, or null. */
+  other: string | null;
+  /** A note to Claude on this question, or null. */
+  note: string | null;
+}
+/** S2 8.2.10: the page's answer to a held prompt. */
+export type AnswerDecision =
+  | { kind: 'allow' }
+  | { kind: 'allow-always' }
+  | { kind: 'deny' }
+  | { kind: 'answers'; answers: QuestionAnswer[] };
+/** S2 8.2.10: one option of a question as the page shows it. */
+export interface PromptOption {
+  label: string;
+  description: string | null;
+}
+/** S2 8.2.10: one question of an AskUserQuestion. */
+export interface PromptQuestion {
+  question: string;
+  header: string | null;
+  multiSelect: boolean;
+  options: PromptOption[];
+}
+interface PromptBase {
+  /** The held request's id: 16 lower-case hex digits. */
+  id: string;
+  /** The subagent that asks, or null for the main agent. */
+  agent: string | null;
+  agentType: string | null;
+}
+/** S2 8.2.10: a held permission request or AskUserQuestion of a session of the window. */
+export type PromptPayload =
+  | (PromptBase & {
+      kind: 'permission';
+      tool: string;
+      summary: string;
+      /** The Bash command, else the input as JSON, cut at 8,000 characters. */
+      input: string;
+      /** How many characters were cut. */
+      more: number;
+      description: string | null;
+      /** The rules Allow always would keep, one line each; empty: it is not offered. */
+      always: string[];
+    })
+  | (PromptBase & { kind: 'question'; questions: PromptQuestion[] });
 /** One chat of the chat feed (S2 8.2.9): a session's main transcript, or one of its subagents'. */
 export interface ChatRefPayload {
   session: string;
@@ -1012,6 +1070,12 @@ export interface ChatFeedMessage {
   reset: boolean;
   messages: ChatMessage[];
 }
+/** S2 8.2.10: the prompt a session of the window holds now, or null when it holds none. */
+export interface PromptMessage {
+  t: 'prompt';
+  session: string;
+  prompt: PromptPayload | null;
+}
 export type ServerMessage =
   | ChallengeMessage
   | WelcomeMessage
@@ -1027,7 +1091,8 @@ export type ServerMessage =
   | SettingsMessage
   | UpdateMessage
   | EnvHintMessage
-  | ChatFeedMessage;
+  | ChatFeedMessage
+  | PromptMessage;
 
 /** Output frames (S2 8.2.3): byte 1, the channel as 4-byte big-endian, the record's bytes.
  *  RangeError for a channel that is not a whole number 0–2³²−1. */
@@ -1178,6 +1243,8 @@ const COUNT = wholeNumber(0, Number.MAX_SAFE_INTEGER);
 
 const BOOLEAN: Check = (value, where) =>
   typeof value === 'boolean' ? null : `${where}: wrong type`;
+/** S2 8.2.10: a held prompt's id. */
+const PROMPT_ID = matching(/^[0-9a-f]{16}$/);
 const STRING: Check = (value, where) => (typeof value === 'string' ? null : `${where}: wrong type`);
 const TRUE: Check = (value, where) => {
   if (typeof value !== 'boolean') return `${where}: wrong type`;
@@ -1279,6 +1346,34 @@ const SETTING_VALUE: Check = (value, where) => {
   return typeof value === 'string' ? PATH(value, where) : `${where}: wrong type`;
 };
 
+/** S2 8.2.10: the most questions and options a page answers, and the size of its own text. */
+export const MAX_QUESTIONS = 16;
+const MAX_LABELS = 64;
+const ANSWER_TEXT = text(NOTE_LIMIT);
+const QUESTION_ANSWER = object({
+  labels: list(PATH, false, true, MAX_LABELS),
+  other: nullable(ANSWER_TEXT),
+  note: nullable(ANSWER_TEXT),
+});
+const PLAIN_DECISION = object({ kind: ANY });
+const ANSWERS_DECISION = object({
+  kind: ANY,
+  answers: list(QUESTION_ANSWER, true, false, MAX_QUESTIONS),
+});
+const DECISION: Check = (value, where) => {
+  if (!isObject(value)) return `${where}: wrong type`;
+  switch (value['kind']) {
+    case 'allow':
+    case 'allow-always':
+    case 'deny':
+      return PLAIN_DECISION(value, where);
+    case 'answers':
+      return ANSWERS_DECISION(value, where);
+    default:
+      return `${where}.kind: wrong value`;
+  }
+};
+
 const AREA = object({ cols: SIZE, rows: SIZE });
 /** A page's colours (`start.theme`, and follow-up F13's `theme`): exactly fg and bg, each a text. */
 const THEME = object({ fg: TEXT, bg: TEXT });
@@ -1341,6 +1436,15 @@ const ACTS: Readonly<Record<string, Check>> = {
     'flags',
   ]),
   send: object({ t: ANY, id: COUNT, kind: ANY, term: TERM, text: PROMPT }),
+  // The fork's answer panel (S2 8.2.10): a held prompt of a session, and the page's decision.
+  answer: object({
+    t: ANY,
+    id: COUNT,
+    kind: ANY,
+    session: SESSION,
+    prompt: PROMPT_ID,
+    decision: DECISION,
+  }),
   // F36 (S2 12.13): the settings screen. The key is a text; the table decides which it may be.
   settings: object({ t: ANY, id: COUNT, kind: ANY }),
   'setting-set': object({ t: ANY, id: COUNT, kind: ANY, key: TEXT, value: SETTING_VALUE }),

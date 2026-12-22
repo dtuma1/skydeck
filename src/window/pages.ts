@@ -73,6 +73,7 @@ import type {
   NoticeMessage,
   NotifyMessage,
   PageMessage,
+  PromptMessage,
   ResultMessage,
   ServerMessage,
   SettingsPayload,
@@ -130,6 +131,9 @@ export interface PagesDeps {
   /** The fork's chat feed (S2 8.2.9): told each page's `chat-watch`, its drain and its end. Absent:
    *  a `chat-watch` is accepted and nothing is sent. */
   chats?: Chats;
+  /** The fork's answer panel (S2 8.2.10): the prompts held now, sent to a page right after its
+   *  `start`. Absent: none is sent. */
+  prompts?: () => PromptMessage[];
 }
 
 export interface Pages {
@@ -147,6 +151,8 @@ export interface Pages {
   update(payload: UpdatePayload): void;
   /** Issue #234: the bar of a changed startup file changed: `env-hint` to every open page. */
   envHint(payload: EnvHintPayload | null): void;
+  /** S2 8.2.10: the prompt a session holds changed: `prompt` to every open page. */
+  prompt(message: PromptMessage): void;
   /** S2 13: while no page has focus, `message` to the page that had focus last; false when it was
    *  not sent (a page has focus, or none is open — none is once `bye` has run: nothing follows a
    *  `bye`). */
@@ -781,6 +787,10 @@ export function createPages(deps: PagesDeps): Pages {
     if (envHint !== undefined) {
       guard(conn, () => send(conn, { t: 'env-hint', hint: envHint() }));
     }
+    const prompts = deps.prompts;
+    if (prompts !== undefined) {
+      for (const message of prompts()) guard(conn, () => send(conn, message));
+    }
   };
 
   const onMessage = (conn: Connection, parsed: Parsed): void => {
@@ -1000,6 +1010,11 @@ export function createPages(deps: PagesDeps): Pages {
     envHint(payload) {
       for (const conn of open) {
         guard(conn, () => send(conn, { t: 'env-hint', hint: payload }));
+      }
+    },
+    prompt(message) {
+      for (const conn of open) {
+        guard(conn, () => send(conn, message));
       }
     },
     notify(message) {
