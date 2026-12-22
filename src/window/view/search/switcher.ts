@@ -27,10 +27,11 @@ import type { Searchable } from './filter.ts';
 export const MAX_ITEMS = 50;
 
 /** The commands of the switcher's command form: stage C's restore offer (E12), F36's settings
- *  screen and F41's tour of the window. */
+ *  screen, F41's tour of the window and the new form. */
 const RESTORE = 'restore';
 const SETTINGS = 'settings';
 const TOUR = 'tour';
+const NEW = 'new';
 /** What starts the command form (E12, ruled): the text's first character, nothing trimmed
  *  before it. */
 const COMMAND = '>';
@@ -100,6 +101,14 @@ export function settingsCommand(query: string): boolean {
  */
 export function tourCommand(query: string): boolean {
   return names(query, TOUR);
+}
+
+/**
+ * The new command, by settingsCommand's rule over `new` (`>n`, `> ne`, `>New`). It opens the
+ * page's new form, as Ctrl+Shift+N does, so it needs no state.
+ */
+export function newCommand(query: string): boolean {
+  return names(query, NEW);
 }
 
 /** Whether `query` is in command form and what follows the `>`, trimmed and lower-cased, is a
@@ -174,8 +183,9 @@ function inNeedOrder(
  * candidates' order. The first MAX_ITEMS; `more` the rest; `restore` null. A text in command
  * form (its first character `>`, E12, ruled) lists no session: `command` true, `items` [] and
  * `more` 0, whatever follows the `>`, `settings` whether it names the settings command (F36,
- * settingsCommand) and `tour` whether it names the tour (F41, tourCommand); any other text gives
- * `command`, `settings` and `tour` false.
+ * settingsCommand), `tour` whether it names the tour (F41, tourCommand) and `new` whether it
+ * names the new form (newCommand); any other text gives `command`, `settings`, `tour` and `new`
+ * false.
  */
 export function switcherPayload(
   query: string,
@@ -191,6 +201,7 @@ export function switcherPayload(
       restore: null,
       settings: settingsCommand(query),
       tour: tourCommand(query),
+      new: newCommand(query),
     };
   }
   const words = searchWords(query);
@@ -237,5 +248,6 @@ export function switcherPayload(
     restore: null,
     settings: false,
     tour: false,
+    new: false,
   };
 }

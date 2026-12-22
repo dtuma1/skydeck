@@ -5,6 +5,7 @@ import type { HiddenBy, RowPayload, SwitcherPayload } from '../../../../src/wind
 import { foundIn, searchWords, searchable } from '../../../../src/window/view/search/filter.ts';
 import {
   MAX_ITEMS,
+  newCommand,
   restoreOffer,
   switcherPayload,
   tourCommand,
@@ -341,6 +342,7 @@ test('switcherPayload: a text whose first character is `>` lists no session, wha
         restore: null,
         settings: false,
         tour: false,
+        new: false,
       },
       JSON.stringify(text),
     );
@@ -523,7 +525,7 @@ test('switcherPayload: `query` is the text as given, not cut and not lower-cased
   assert.equal(payload.restore, null);
 });
 
-test('switcherPayload: nothing gives { query, command: false, items: [], more: 0, restore: null, settings: false, tour: false }', () => {
+test('switcherPayload: nothing gives { query, command: false, items: [], more: 0, restore: null, settings: false, tour: false, new: false }', () => {
   assert.deepEqual(switcherPayload('', [], []), {
     query: '',
     command: false,
@@ -532,6 +534,7 @@ test('switcherPayload: nothing gives { query, command: false, items: [], more: 0
     restore: null,
     settings: false,
     tour: false,
+    new: false,
   });
   assert.deepEqual(switcherPayload('fix', [], ['n1']), {
     query: 'fix',
@@ -541,6 +544,7 @@ test('switcherPayload: nothing gives { query, command: false, items: [], more: 0
     restore: null,
     settings: false,
     tour: false,
+    new: false,
   });
   assert.deepEqual(switcherPayload('absent', [candidate({ id: 'a' })], []), {
     query: 'absent',
@@ -550,6 +554,7 @@ test('switcherPayload: nothing gives { query, command: false, items: [], more: 0
     restore: null,
     settings: false,
     tour: false,
+    new: false,
   });
 });
 
@@ -559,6 +564,7 @@ test('switcherPayload: a payload with items has exactly the contract fields', ()
     'command',
     'items',
     'more',
+    'new',
     'query',
     'restore',
     'settings',
@@ -863,5 +869,29 @@ test('F41: `>` and a start of `tour` (at least one letter, any case, spaces trim
   ]) {
     assert.equal(switcherPayload(text, candidates, []).tour, false, JSON.stringify(text));
     assert.equal(tourCommand(text), false, JSON.stringify(text));
+  }
+});
+
+test('`>` and a start of `new` (at least one letter, any case, spaces trimmed) offers the new form; nothing else does', () => {
+  const candidates = commandLike();
+  for (const text of ['>new', '>n', '> ne', '>New', '> NEW ', '>  ne']) {
+    const payload = switcherPayload(text, candidates, []);
+    assert.deepEqual(
+      [
+        payload.command,
+        payload.new,
+        payload.tour,
+        payload.settings,
+        payload.items,
+        payload.restore,
+      ],
+      [true, true, false, false, [], null],
+      JSON.stringify(text),
+    );
+    assert.equal(newCommand(text), true, JSON.stringify(text));
+  }
+  for (const text of ['>', '> ', '>t', '>s', '>r', '> news', '>nx', 'new', ' >new', 'n', '']) {
+    assert.equal(switcherPayload(text, candidates, []).new, false, JSON.stringify(text));
+    assert.equal(newCommand(text), false, JSON.stringify(text));
   }
 });

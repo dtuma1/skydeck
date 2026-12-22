@@ -1125,6 +1125,7 @@ test("switcher: command form — '>restore' lists no session, command true; rest
       restore: null,
       settings: false,
       tour: false,
+      new: false,
     });
   }
   // A space first is no command: sessions are searched for the word `>restore`.

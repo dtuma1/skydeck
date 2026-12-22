@@ -2318,6 +2318,52 @@ async function modalCases(t: TestContext, chromium: Browser): Promise<void> {
   );
 
   await t.test(
+    'the server’s > new opens the New form, as Ctrl+Shift+N does, by Enter and by a click, the keyboard in the form; a command that names none names > new',
+    async (t) => {
+      const l = await launchedSent(t, chromium);
+      l.d.resumable(S1);
+      await l.page.waitForSelector(`#list [data-id="${S1}"]`, { state: 'attached' });
+      await toZone(l.page, 'list');
+      for (const [text, how] of [
+        ['> ne', 'Enter'],
+        ['>N', 'click'],
+      ] as const) {
+        await openSwitcher(l.page);
+        await l.page.keyboard.type(text);
+        const line = l.page.locator('#switcher .switcher-offer[data-offer="new"]');
+        await showsText(
+          l.page,
+          '#switcher .switcher-offer[data-offer="new"]',
+          /^New: start a new session in a project directory$/,
+        );
+        await showsText(l.page, '#switcher .switcher-foot', /Enter start a new session/);
+        if (how === 'Enter') await l.page.keyboard.press('Enter');
+        else await line.click();
+        await switcherShown(l.page, false);
+        await l.page.waitForSelector('#right-zone[data-pane="new"]', {
+          state: 'attached',
+          timeout: PAGE_WAIT_MS,
+        });
+        await until(
+          async () => (await keyboardOn(l.page)).startsWith('the cards:'),
+          `${how}: the form has the keyboard`,
+        );
+        await l.page.keyboard.press('Escape');
+        await l.page.waitForSelector('#right-zone[data-pane="new"]', {
+          state: 'detached',
+          timeout: PAGE_WAIT_MS,
+        });
+      }
+      await openSwitcher(l.page);
+      await l.page.keyboard.type('> x');
+      await showsText(l.page, '#switcher', /> new starts a new session/);
+      assert.equal(await l.page.locator('#switcher .switcher-list [data-offer="new"]').count(), 0);
+      await l.page.keyboard.press('Escape');
+      assert.deepEqual(l.problems, []);
+    },
+  );
+
+  await t.test(
     'with stage D: Ctrl+Shift+P and a click on `Switch…` while a dialog is shown say `close the edit first (Esc)` and open nothing; once it is closed the chord opens the switcher',
     async (t) => {
       const d = await world(t, chromium, MODAL);

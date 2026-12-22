@@ -771,6 +771,9 @@ export interface SwitcherPayload {
   /** F41: the command `> tour` is offered (the same rule over `tour`). Absent, as from a server
    *  before F41, is false. */
   tour?: boolean;
+  /** The command `> new` is offered (the same rule over `new`): it opens the new form. Absent, as
+   *  from a server before it, is false. */
+  new?: boolean;
 }
 /** One session the banner offers (design 7.8's entry). */
 export interface BannerEntryPayload {

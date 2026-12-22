@@ -1090,7 +1090,7 @@ effect.
   shows once it has a first message, and `a` in the list shows it before. skydeck does not stop a
   copy: it runs in Claude Code's background as before.
 - **A new session**: Ctrl+Shift+N (in a browser tab the browser keeps Ctrl+Shift+N for itself:
-  use the `+ New` button there), with its directory,
+  use the `+ New` button there; or `> new` in the quick switcher, Ctrl+Shift+P), with its directory,
   label, group and `claude` flags. Flags you use often can be favourites: the ★ at the end of the
   flags field saves what you typed there, and each favourite is a chip under the field — a click
   adds its flags to the field, a second click takes them out, and its × (on hover) removes it, with
@@ -2258,9 +2258,10 @@ while no restore runs. Enter on it, not a click (a click on it does nothing), re
 sessions the banner had preselected, and the run's report shows where the banner's report shows;
 the footer then says `↑ ↓ move · Enter restore · Esc close`. A text
 that starts with `>` lists no session; without the offer it says `No command matches. > settings
-opens the settings; > tour starts the tour of the window; > restore is listed after Not now on the
-restore banner, until WSL restarts.` (`> settings` and `> tour` are the switcher's other two
-commands.) Every other text lists
+opens the settings; > tour starts the tour of the window; > new starts a new session; > restore is
+listed after Not now on the restore banner, until WSL restarts.` (`> settings`, `> tour` and `> new`
+are the switcher's other three commands; `> new` opens the New session form, as Ctrl+Shift+N
+does.) Every other text lists
 sessions only (` >restore`, with a space first, looks for the word `>restore`), so the offer is
 never one Enter away.
 
