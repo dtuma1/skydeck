@@ -2,9 +2,10 @@
  * Follow-up F36 (issue #164; S2 12.13): the settings screen's server side — the one table of every
  * key of config.json, the screen's payload, and the change of ONE key of the file.
  *
- * The owner's two decisions (2026-11-20): "plain values only" — a setting that names a program, a
- * folder, or the port, is shown and changed in the file only (a page must not be able to tell
- * skydeck which program to run or which file to read); "at once where possible" — a change takes
+ * The owner's two decisions (2026-11-20): "plain values only" — a program skydeck runs, a folder
+ * skydeck or Edge reads (`claudeHome`, `window.profileDir`), or the port, is shown and changed in
+ * the file only (a page must not be able to tell skydeck which program to run or which file to
+ * read; `window.newDir` is the fork owner's exception, 22-12-2026); "at once where possible" — a change takes
  * effect from the running server's next use of it where that is safe, a key the server reads at its
  * start says so, and nothing is restarted, stopped or started by a change.
  *

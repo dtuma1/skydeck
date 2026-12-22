@@ -135,7 +135,7 @@ export const SHORT = [
       {
         key: 'window.newDir',
         label: 'New sessions start in',
-        hint: 'An absolute path. Empty: the selected session’s.',
+        hint: 'An absolute path. Empty: the selected or latest session’s.',
         control: 'text',
       },
     ],

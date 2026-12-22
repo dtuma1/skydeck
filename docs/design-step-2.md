@@ -5899,9 +5899,11 @@ pixels):
 
 ### 12.13 Settings
 
-Follow-up F36 (issue #164; the owner's two decisions of 2026-11-20: "plain values only" — whatever
-names a program or a path, and the port, is shown and changed in the file only, since a page should
-not be able to tell skydeck which program to run — and "at once where possible" — a change takes
+Follow-up F36 (issue #164; the owner's two decisions of 2026-11-20: "plain values only" — a program
+skydeck runs, a folder skydeck or Edge reads (`claudeHome`, `window.profileDir`) and the port are
+shown and changed in the file only, since a page should not be able to tell skydeck which program
+to run or which files to read; `window.newDir`, a folder skydeck reads nothing in, is the one
+exception, accepted by the fork owner on 22-12-2026 (15.1) — and "at once where possible" — a change takes
 effect at once where that is safe, one that cannot says so, and nothing restarts by itself).
 skydeck's settings are `config.json`'s keys (16.4, design 9.1); the settings screen shows every one
 of them and changes the plain ones, one at a time, through the server. `doctor`, every command and
@@ -5939,7 +5941,7 @@ screen's describe Advanced, which keeps F36's screen whole.
     issue #236, `Tell sessions about skydeck doctor` (`window.sessionHint`: a switch, on `on`, off
     `off`; hint `One line of context when a session starts in the window.`, 7.4: when and how a
     session is told) and `New sessions start in` (`window.newDir`: a text, empty is null; hint `An
-    absolute path. Empty: the selected session’s.`, 12.6).
+    absolute path. Empty: the selected or latest session’s.`, 12.6).
   - **Updates** (follow-up F38): `Check for updates` (`window.updateCheck`: a choice, `Off`,
     `Every 15 minutes`, `Every hour`, `Every day`, the server's order), then the group's extra
     block, the last check and `Check now` (the bullet Updates below).
@@ -6482,7 +6484,8 @@ Every request the command line makes goes over a unix socket instead (8.3). So:
   names nothing (no path, no time), and what it stores is the time the server itself read.
   From follow-up F36 a proven connection can also change skydeck's own
   `config.json` (12.13) — one key at a time, of the server's table's plain ones only: never a
-  program, a folder or the port, whose keys the window shows and leaves to the file; never a whole
+  program skydeck runs, a folder skydeck or Edge reads (`claudeHome`, `window.profileDir`) or the
+  port, whose keys the window shows and leaves to the file; never a whole
   configuration or a path; each value by the file's own rules; the file written whole, with a copy
   kept the first time a server writes over it. What a changeable key can make skydeck run is fixed
   by skydeck: `terminal` picks among skydeck's own ways to start a session, `wezterm.domain` is the
@@ -6502,6 +6505,9 @@ Every request the command line makes goes over a unix socket instead (8.3). So:
   (16.5).
   `window.copyOnSelect` decides only whether a selection the user ends with the mouse is copied
   (9.5): no value of it lets a page or a program write the clipboard without one.
+  `window.newDir` only fills in the New form's directory field (12.6): skydeck reads nothing in
+  that folder, and a proven connection can already start a session in any folder with `new`
+  (the fork owner's exception to "plain values only", 22-12-2026, 12.13).
   From follow-up F38 a proven connection can also make the server fetch skydeck's own checkout's
   remote (`act update-check`; one check at a time, a second request joins it) and make it look at
   that checkout again without the network (`act update-look`). Neither carries a field: it cannot

@@ -1042,7 +1042,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
               labelled: true,
               control: 'text',
               value: '',
-              hint: ['An absolute path. Empty: the selected session’s.'],
+              hint: ['An absolute path. Empty: the selected or latest session’s.'],
               mark: [],
             },
           ],
