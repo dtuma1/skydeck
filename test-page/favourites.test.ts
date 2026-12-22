@@ -218,6 +218,7 @@ const activeIs = (page: Page): Promise<string> =>
     const active = document.activeElement;
     if (!(active instanceof HTMLElement)) return '';
     if (active instanceof HTMLInputElement) return `input:${active.name}`;
+    if (active instanceof HTMLSelectElement) return `select:${active.name}`;
     return active.className;
   });
 
@@ -832,13 +833,15 @@ test('the favourite flags of the new form', async (t) => {
       await w.page.fill('#cards input[name="flags"]', '-x');
       await w.page.focus('#cards input[name="directory"]');
       const order: string[] = [];
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < 8; i++) {
         await w.page.keyboard.press('Tab');
         order.push(await activeIs(w.page));
       }
       assert.deepEqual(order, [
         'input:label',
         'input:group',
+        'select:mode',
+        'select:model',
         'input:flags',
         'card-button card-star',
         'card-favourites',

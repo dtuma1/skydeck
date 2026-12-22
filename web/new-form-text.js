@@ -17,6 +17,8 @@ import { sessionRow } from './pane.js';
  *   no group. The form shows it as a chip and never puts it into the field by itself.
  * @property {string[]} groups the groups of the list's sessions, each once, as the list shows
  *   them: `group` first, then the others in the list's order
+ * @property {string} mode the Permission mode choice: the list's `newMode` (the setting), '' for none
+ * @property {string} model the Model choice: the list's `newModel` (the setting), '' for none
  */
 
 /**
@@ -104,5 +106,7 @@ export function newFormDefaults(list, selected) {
     dirs,
     group: own,
     groups: own === null ? others : [own, ...others],
+    mode: list?.newMode ?? '',
+    model: list?.newModel ?? '',
   };
 }

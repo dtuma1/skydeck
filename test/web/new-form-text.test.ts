@@ -74,7 +74,13 @@ function caption(group: string, at: number): ClosedStackPayload {
 /** A list of `sections` (Open alone when given rows), its `dirs` and its `selectedRow`. */
 function listOf(
   sections: SectionPayload[] | RowPayload[],
-  more: { dirs?: string[]; selectedRow?: RowPayload | null; newDir?: string | null } = {},
+  more: {
+    dirs?: string[];
+    selectedRow?: RowPayload | null;
+    newDir?: string | null;
+    newMode?: ListMessage['newMode'];
+    newModel?: ListMessage['newModel'];
+  } = {},
 ): ListMessage {
   const parts = sections.every((one) => 'rows' in one)
     ? (sections as SectionPayload[])
@@ -92,12 +98,28 @@ function listOf(
     dirs: more.dirs ?? DIRS,
     ...(more.selectedRow === undefined ? {} : { selectedRow: more.selectedRow }),
     ...(more.newDir === undefined ? {} : { newDir: more.newDir }),
+    ...(more.newMode === undefined ? {} : { newMode: more.newMode }),
+    ...(more.newModel === undefined ? {} : { newModel: more.newModel }),
   };
 }
 
 test('no list: an empty directory, no suggestion, no completion', () => {
-  assert.deepEqual(newFormDefaults(null, null), { dir: '', dirs: [], group: null, groups: [] });
-  assert.deepEqual(newFormDefaults(null, S1), { dir: '', dirs: [], group: null, groups: [] });
+  assert.deepEqual(newFormDefaults(null, null), {
+    dir: '',
+    dirs: [],
+    group: null,
+    groups: [],
+    mode: '',
+    model: '',
+  });
+  assert.deepEqual(newFormDefaults(null, S1), {
+    dir: '',
+    dirs: [],
+    group: null,
+    groups: [],
+    mode: '',
+    model: '',
+  });
 });
 
 test("no selection: the most recent directory, no suggestion; the list's groups as completions", () => {
@@ -107,6 +129,8 @@ test("no selection: the most recent directory, no suggestion; the list's groups 
     dirs: DIRS,
     group: null,
     groups: ['ABC-123', 'infra'],
+    mode: '',
+    model: '',
   });
   assert.equal(newFormDefaults(listOf([row(S1)], { dirs: [] }), null).dir, '');
 });
@@ -118,6 +142,8 @@ test('a selection without a group: its directory, no suggestion, the completions
     dirs: DIRS,
     group: null,
     groups: ['ABC-123', 'infra'],
+    mode: '',
+    model: '',
   });
 });
 
@@ -128,6 +154,8 @@ test('a selection with a stored group: that group is the suggestion and the firs
     dirs: DIRS,
     group: 'infra',
     groups: ['infra', 'ABC-123'],
+    mode: '',
+    model: '',
   });
 });
 
@@ -146,6 +174,8 @@ test('a selected row without a directory: the most recent known one, its group a
     dirs: DIRS,
     group: 'ABC-123',
     groups: ['ABC-123'],
+    mode: '',
+    model: '',
   });
 });
 
@@ -157,6 +187,8 @@ test('a hidden selection whose terminal the window shows: its directory and its 
     dirs: DIRS,
     group: 'ops-7',
     groups: ['ops-7', 'ABC-123'],
+    mode: '',
+    model: '',
   });
 });
 
@@ -168,6 +200,8 @@ test('a hidden selection without a terminal of the window: nothing of it, as for
     dirs: DIRS,
     group: null,
     groups: ['ABC-123'],
+    mode: '',
+    model: '',
   });
 });
 
@@ -179,6 +213,8 @@ test("the list's selectedRow of another session, or no row of the selection at a
     dirs: DIRS,
     group: null,
     groups: ['ABC-123'],
+    mode: '',
+    model: '',
   });
   assert.equal(newFormDefaults(listOf([row(S1)]), S2).group, null);
 });
@@ -277,6 +313,8 @@ test("as the list shows them: every group through the page's sanitiser (design 7
     dirs: DIRS,
     group: 'infra',
     groups: ['infra', 'ops 7'],
+    mode: '',
+    model: '',
   });
   assert.equal(newFormDefaults(list, S3).group, 'ops 7');
   assert.equal(newFormDefaults(list, S4).group, null);
@@ -299,6 +337,8 @@ test('the input is not changed, and the answer holds arrays of its own', () => {
     dirs: DIRS,
     group: 'ABC-123',
     groups: ['ABC-123', 'infra'],
+    mode: '',
+    model: '',
   });
   assert.notEqual(made.dirs, frozen.dirs);
   made.dirs.push('/x');
@@ -314,8 +354,23 @@ test("the setting's directory wins over the selection's and the most recent one;
     dirs: DIRS,
     group: 'ABC-123',
     groups: ['ABC-123'],
+    mode: '',
+    model: '',
   });
   assert.equal(newFormDefaults(set, null).dir, '/srv/default');
   assert.equal(newFormDefaults(listOf([listed], { newDir: null }), S1).dir, listed.dir);
   assert.equal(newFormDefaults(listOf([listed], { newDir: null }), null).dir, '/home/u/recent');
+});
+
+test("the settings' permission mode and model are the form's two choices; null or absent is Claude's default ('')", () => {
+  const listed = row(S1);
+  const set = listOf([listed], { newMode: 'bypassPermissions', newModel: 'opus' });
+  assert.equal(newFormDefaults(set, S1).mode, 'bypassPermissions');
+  assert.equal(newFormDefaults(set, null).model, 'opus');
+  const none = listOf([listed], { newMode: null, newModel: null });
+  assert.deepEqual([newFormDefaults(none, S1).mode, newFormDefaults(none, S1).model], ['', '']);
+  assert.deepEqual(
+    [newFormDefaults(listOf([listed]), S1).mode, newFormDefaults(listOf([listed]), S1).model],
+    ['', ''],
+  );
 });

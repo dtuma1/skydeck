@@ -35,6 +35,7 @@
 import { chipWords, flagsText as flagsFieldText } from './favourite-text.js';
 import { chatControl } from './chat-text.js';
 import { flagsControls } from './flags-line.js';
+import { BYPASS, BYPASS_WARNING, MODE_WORDS, MODEL_WORDS, modelOf, modeOf } from './new-choices.js';
 import {
   noteLine,
   prItemParts,
@@ -1484,6 +1485,8 @@ export function createCards(root, deps) {
  * F28: the group field's list is the groups the list shows, and when the session the form takes
  * its directory from is in a group, one chip right after the field puts that group into it (a
  * click, or Enter or Space on it); the field itself starts empty, as every field but Directory.
+ * The Permission mode and Model choices start from the settings (`window.newMode`,
+ * `window.newModel`); a line warns while Allow everything is picked.
  * @param {NewFormDefaults} defaults
  * @param {CardsDeps} deps
  * @returns {HTMLFormElement}
@@ -1519,6 +1522,28 @@ function newFormOf(defaults, deps) {
     form.append(line);
     return input;
   };
+  /**
+   * @param {string} name
+   * @param {string} label
+   * @param {Readonly<Record<string, string>>} words
+   * @param {string} value
+   * @returns {HTMLSelectElement}
+   */
+  const choice = (name, label, words, value) => {
+    const select = /** @type {HTMLSelectElement} */ (element('select', 'card-field'));
+    select.name = name;
+    for (const [key, text] of Object.entries(words)) {
+      const option = document.createElement('option');
+      option.value = key;
+      option.textContent = text;
+      select.append(option);
+    }
+    select.value = Object.hasOwn(words, value) ? value : '';
+    const line = element('label', 'card-form-line');
+    line.append(element('span', 'card-label', label), select);
+    form.append(line);
+    return select;
+  };
   form.append(element('div', 'card-title', 'New session'));
   const dir = field('directory', 'Directory', defaults.dir, 'an absolute path');
   dir.setAttribute('list', known.id);
@@ -1539,6 +1564,15 @@ function newFormOf(defaults, deps) {
   if (defaults.group !== null) {
     groupChip(group, defaults.group);
   }
+  const mode = choice('mode', 'Permission mode', MODE_WORDS, defaults.mode);
+  const warning = element('div', 'card-warning card-new-warning', BYPASS_WARNING);
+  const warn = () => {
+    warning.hidden = mode.value !== BYPASS;
+  };
+  warn();
+  mode.addEventListener('change', warn);
+  form.append(warning);
+  const model = choice('model', 'Model', MODEL_WORDS, defaults.model);
   const start = /** @type {HTMLButtonElement} */ (
     element('button', 'card-button primary', 'Start')
   );
@@ -1579,6 +1613,8 @@ function newFormOf(defaults, deps) {
         label: label.value,
         group: group.value,
         flags: flags.value,
+        mode: modeOf(mode.value),
+        model: modelOf(model.value),
       })
       .then((result) => {
         lines.textContent = linesOf(result).join('\n');

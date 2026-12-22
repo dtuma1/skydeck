@@ -212,12 +212,12 @@
   color: var(--text);
 }
 .short-line .short-control {
-  flex: 0 1 260px;
+  flex: 0 1 300px;
   min-width: 0;
   margin: 0;
 }
 .short-line .short-value {
-  flex: 0 1 260px;
+  flex: 0 1 300px;
 }
 .short-switch {
   width: 16px;

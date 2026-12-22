@@ -29,6 +29,7 @@
  * when S2 9.6 allows it, and an edit is made by step 1's own functions (design 7.1, 7.3) on a
  * session the store knows. No action carries a program or an argument list (S2 8.3).
  */
+import { withNewChoices } from '../claude/launch.ts';
 import { statusProvider } from '../github.ts';
 import { RefError, SkydeckError } from '../platform/errors.ts';
 import type { Deck } from '../sessions/deck.ts';
@@ -529,7 +530,10 @@ export function createActions(deps: ActionDeps): ActionHandler {
           dir: action.dir,
           label: orNone(action.label),
           group: orNone(action.group),
-          flags: flags.flags,
+          flags: withNewChoices(flags.flags, {
+            mode: action.mode ?? null,
+            model: action.model ?? null,
+          }),
         };
         return answerOf(
           await launches.newSession(request, { cols: action.cols, rows: action.rows }),

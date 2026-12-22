@@ -679,6 +679,35 @@ test('new splits the flags as S2 12.6 says: quotes group words, any whitespace s
   assert.deepEqual(h.specs[0]?.argv.slice(3), ['--model', 'opus', 'a prompt', 'x y']);
 });
 
+test("new: the form's permission mode and model come before its flags; a flag of the same kind in the flags field wins over the pick; null passes none", async (t) => {
+  const d = testDeck(t);
+  const h = harness(d);
+  const argvOf = async (over: Partial<Extract<ActMessage, { kind: 'new' }>>) => {
+    const result = await h.act(newAction({ dir: d.sandbox.home, ...over }));
+    assert.equal(result.ok, true, JSON.stringify(result));
+    return h.specs.at(-1)?.argv.slice(3);
+  };
+  assert.deepEqual(await argvOf({ mode: 'bypassPermissions', model: 'opus', flags: '--verbose' }), [
+    '--permission-mode',
+    'bypassPermissions',
+    '--model',
+    'opus',
+    '--verbose',
+  ]);
+  assert.deepEqual(await argvOf({ mode: 'plan', model: 'opus', flags: '--model sonnet' }), [
+    '--permission-mode',
+    'plan',
+    '--model',
+    'sonnet',
+  ]);
+  assert.deepEqual(
+    await argvOf({ mode: 'plan', model: null, flags: '--dangerously-skip-permissions' }),
+    ['--dangerously-skip-permissions'],
+  );
+  assert.deepEqual(await argvOf({ mode: null, model: null, flags: '--verbose' }), ['--verbose']);
+  assert.deepEqual(await argvOf({ flags: '--verbose' }), ['--verbose'], 'absent: none');
+});
+
 test('new with an empty label and group stores no meta row and passes no name', async (t) => {
   const d = testDeck(t);
   const h = harness(d);
@@ -1027,6 +1056,10 @@ test('an action of no stage, or not well formed, is refused without acting', asy
     newAction({ dir: d.sandbox.home, rows: 65536 }),
     { ...newAction({ dir: d.sandbox.home }), label: 7 },
     { ...newAction({ dir: d.sandbox.home }), flags: null },
+    { ...newAction({ dir: d.sandbox.home }), mode: 'default' },
+    { ...newAction({ dir: d.sandbox.home }), mode: '' },
+    { ...newAction({ dir: d.sandbox.home }), model: 'claude-opus-5-5' },
+    { ...newAction({ dir: d.sandbox.home }), model: 7 },
     // The parser's text limits (UTF-8 bytes: paths 4,096, other text 1,024) and well-formed text.
     newAction({ dir: d.sandbox.home, label: 'x'.repeat(1025) }),
     newAction({ dir: d.sandbox.home, label: 'x'.repeat(5000) }),

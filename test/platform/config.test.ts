@@ -51,6 +51,8 @@ describe('loadConfig', () => {
       envHint: 'on',
       sessionHint: 'on',
       newDir: null,
+      newMode: null,
+      newModel: null,
       icon: 'blue',
     });
   });
@@ -76,6 +78,8 @@ describe('loadConfig', () => {
         envHint: 'off',
         sessionHint: 'off',
         newDir: '/home/u/work',
+        newMode: 'bypassPermissions',
+        newModel: 'opus',
         icon: 'ember',
       },
     });
@@ -92,6 +96,8 @@ describe('loadConfig', () => {
       envHint: 'off',
       sessionHint: 'off',
       newDir: '/home/u/work',
+      newMode: 'bypassPermissions',
+      newModel: 'opus',
       icon: 'ember',
     });
     assert.equal(parseConfig('{"window":{"port":65535}}', 'x').window.port, 65535);
@@ -201,6 +207,45 @@ describe('loadConfig', () => {
             '/c/config.json: "window.newDir" must be an absolute path or null',
             value,
           );
+          return true;
+        },
+      );
+    }
+  });
+
+  test('window.newMode and window.newModel are null unless set, and take null or one value of their fixed lists (S2 12.6, 16.4)', () => {
+    assert.equal(parseConfig('{}', 'x').window.newMode, null);
+    assert.equal(parseConfig('{}', 'x').window.newModel, null);
+    for (const mode of ['manual', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions']) {
+      assert.equal(parseConfig(`{"window":{"newMode":"${mode}"}}`, 'x').window.newMode, mode);
+    }
+    for (const model of ['fable', 'opus', 'sonnet', 'haiku', 'opusplan']) {
+      assert.equal(parseConfig(`{"window":{"newModel":"${model}"}}`, 'x').window.newModel, model);
+    }
+    assert.equal(parseConfig('{"window":{"newMode":null}}', 'x').window.newMode, null);
+    assert.equal(parseConfig('{"window":{"newModel":null}}', 'x').window.newModel, null);
+    const refusals: [string, string, string][] = [
+      ...['"default"', '"Bypass"', '""', 'true', '["plan"]'].map(
+        (value): [string, string, string] => [
+          'newMode',
+          value,
+          '"window.newMode" must be null, "manual", "acceptEdits", "plan", "auto", "dontAsk" or "bypassPermissions"',
+        ],
+      ),
+      ...['"claude-opus-5-5"', '"Opus"', '""', '1', '["opus"]'].map(
+        (value): [string, string, string] => [
+          'newModel',
+          value,
+          '"window.newModel" must be null, "fable", "opus", "sonnet", "haiku" or "opusplan"',
+        ],
+      ),
+    ];
+    for (const [key, value, message] of refusals) {
+      assert.throws(
+        () => parseConfig(`{"window":{"${key}":${value}}}`, '/c/config.json'),
+        (error: unknown) => {
+          assert.ok(error instanceof ConfigError, String(error));
+          assert.equal(error.message, `/c/config.json: ${message}`, value);
           return true;
         },
       );
@@ -421,6 +466,8 @@ describe('parseConfig', () => {
         envHint: 'on',
         sessionHint: 'on',
         newDir: null,
+        newMode: null,
+        newModel: null,
         icon: 'blue',
       },
     });
@@ -538,7 +585,13 @@ describe('ticketUrl (S2 16.4): the URL parser decides where {key} stands', () =>
   test('src/platform/config.ts imports nothing outside src/platform/ (D18)', () => {
     const source = readFileSync(join(import.meta.dirname, '../../src/platform/config.ts'), 'utf8');
     const from = [...source.matchAll(/^import\s[^;]*?from\s+'([^']+)';/gms)].map((m) => m[1]);
-    assert.deepEqual(from, ['node:path', './errors.ts', './types.ts']);
+    assert.deepEqual(from, [
+      'node:path',
+      './errors.ts',
+      './new-choices.ts',
+      './new-choices.ts',
+      './types.ts',
+    ]);
   });
 });
 

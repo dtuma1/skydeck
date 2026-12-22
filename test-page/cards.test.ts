@@ -1072,6 +1072,55 @@ test('the right side', async (t) => {
   );
 
   await t.test(
+    "the new form: Permission mode and Model start from the list's newMode and newModel (Claude's default when none); a warning line only while Allow everything is picked; Start sends the picks, '' as null",
+    async (t) => {
+      const s = await scripted(t, chromium);
+      s.answer.act = () => null;
+      const MODE = '#cards select[name="mode"]';
+      const MODEL = '#cards select[name="model"]';
+      const WARNING = '#cards .card-new-warning';
+      s.serve(listWith([[{ id: S1, terminal: null, slot: null }], []]));
+      await clickRow(s.page, S1);
+      await s.page.keyboard.press('Control+Shift+N');
+      await s.page.waitForSelector('#right-zone[data-pane="new"]', { state: 'attached' });
+      assert.deepEqual([await s.page.inputValue(MODE), await s.page.inputValue(MODEL)], ['', '']);
+      assert.equal(
+        await s.page.locator(`${MODEL} option:checked`).textContent(),
+        'Claude’s default',
+      );
+      assert.equal(await s.page.locator(WARNING).isVisible(), false);
+      await s.page.keyboard.press('Escape');
+      await s.page.waitForSelector('#right-zone[data-pane="new"]', { state: 'detached' });
+
+      s.serve(
+        listWith([[{ id: S1, terminal: null, slot: null }], []], {
+          list: { newMode: 'bypassPermissions', newModel: 'haiku' },
+        }),
+      );
+      await s.page.waitForTimeout(200);
+      await s.page.locator('#new-button').click();
+      await s.page.waitForSelector('#right-zone[data-pane="new"]', { state: 'attached' });
+      assert.deepEqual(
+        [await s.page.inputValue(MODE), await s.page.inputValue(MODEL)],
+        ['bypassPermissions', 'haiku'],
+      );
+      assert.equal(await s.page.locator(WARNING).isVisible(), true);
+      await s.page.selectOption(MODE, 'acceptEdits');
+      assert.equal(await s.page.locator(WARNING).isVisible(), false);
+      await s.page.selectOption(MODE, '');
+      await s.page.selectOption(MODEL, 'sonnet');
+      await s.page.locator('#cards button', { hasText: 'Start' }).click();
+      const deadline = performance.now() + PAGE_WAIT_MS;
+      while (!s.sent.some((message) => message['t'] === 'act')) {
+        assert.ok(performance.now() < deadline, 'act new is sent');
+        await sleep(20);
+      }
+      const act = s.sent.find((message) => message['t'] === 'act');
+      assert.deepEqual([act?.['mode'], act?.['model']], [null, 'sonnet']);
+    },
+  );
+
+  await t.test(
     'the new form: a second Enter while a start is pending sends nothing; a lost connection ends the wait and Start works again',
     async (t) => {
       const s = await scripted(t, chromium);

@@ -17,6 +17,8 @@ import { test } from 'node:test';
 import type { Page } from 'playwright';
 
 import { S1 } from '../test/helpers/platform.ts';
+import { readRecords } from '../test/helpers/standin.ts';
+import { hooked } from '../test/helpers/window.ts';
 import { PALETTES } from '../web/theme-text.js';
 import { browser } from './helpers/browser.ts';
 import {
@@ -259,6 +261,8 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
         'window.envHint',
         'window.sessionHint',
         'window.newDir',
+        'window.newMode',
+        'window.newModel',
       ]) {
         assert.ok(!drawn.keys.includes(key), `${key} is on the short screen, not in Advanced`);
       }
@@ -898,7 +902,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
     },
   );
   await t.test(
-    'the short screen (F39): four groups, thirteen controls (F38: Updates; #184: Copy on select; Web addresses in replies; the shell startup file hint; #236: Tell sessions about skydeck doctor; New sessions start in; the window’s Icon) under plain labels, each showing the file’s value; a hint only under ten (#204: Mode); `after a restart` beside Keep WSL running; no Save, no Default, no line about the default, the file or when a change applies',
+    'the short screen (F39): four groups, fifteen controls (F38: Updates; #184: Copy on select; Web addresses in replies; the shell startup file hint; #236: Tell sessions about skydeck doctor; New sessions start in; New sessions’ permission mode and model; the window’s Icon) under plain labels, each showing the file’s value; a hint only under eleven (#204: Mode); `after a restart` beside Keep WSL running; no Save, no Default, no line about the default, the file or when a change applies',
     async (t) => {
       const l = await launched(t, chromium, {
         config: {
@@ -1051,6 +1055,37 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
               control: 'text',
               value: '',
               hint: ['An absolute path. Empty: the selected or latest session’s.'],
+              mark: [],
+            },
+            {
+              label: 'New sessions’ permission mode',
+              labelled: true,
+              control: [
+                'Claude’s default',
+                'Ask before each action (manual)',
+                'Accept edits',
+                'Plan first',
+                'Auto, with safety checks',
+                'Deny what would ask (dontAsk)',
+                'Allow everything (bypass permissions)',
+              ],
+              value: '',
+              hint: ['Allow everything skips every permission prompt.'],
+              mark: [],
+            },
+            {
+              label: 'New sessions’ model',
+              labelled: true,
+              control: [
+                'Claude’s default',
+                'Fable',
+                'Opus',
+                'Sonnet',
+                'Haiku',
+                'Opus to plan, Sonnet to work (opusplan)',
+              ],
+              value: '',
+              hint: [],
               mark: [],
             },
           ],
@@ -1244,6 +1279,91 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
       await field.press('Enter');
       await shortSays(l.page, 'window.newDir', 'Saved.');
       assert.equal(windowOf()['newDir'], null);
+      assert.deepEqual(l.problems, []);
+    },
+  );
+
+  await t.test(
+    "New sessions' permission mode and model: picked in Settings, saved, and the New form's two choices start with them, a warning line while Allow everything is picked; a choice changed in the form wins for that session only; Start runs claude with --permission-mode and --model",
+    async (t) => {
+      const l = await launched(t, chromium);
+      const dir = dirname(l.d.deck.places.configPath);
+      const windowOf = (): Record<string, unknown> =>
+        (configOf(l)['window'] ?? {}) as Record<string, unknown>;
+      await l.page.locator('#settings-button').click();
+      await opened(l.page);
+      await l.page.locator(shortControl('window.newMode')).selectOption('bypassPermissions');
+      await shortSays(l.page, 'window.newMode', 'Saved.');
+      await l.page.locator(shortControl('window.newModel')).selectOption('opus');
+      await shortSays(l.page, 'window.newModel', 'Saved.');
+      assert.deepEqual(
+        [windowOf()['newMode'], windowOf()['newModel']],
+        ['bypassPermissions', 'opus'],
+      );
+      await l.page.keyboard.press('Escape');
+      await until(
+        async () =>
+          (await readPage(l.page, () => document.getElementById('settings')?.hidden, null)) ===
+          true,
+        'the settings screen is closed',
+      );
+
+      const MODE = '#cards select[name="mode"]';
+      const MODEL = '#cards select[name="model"]';
+      const WARNING = '#cards .card-new-warning';
+      await until(async () => {
+        await l.page.keyboard.press('Control+Shift+N');
+        await l.page.waitForSelector('#right-zone[data-pane="new"]', { state: 'attached' });
+        const shown = [await l.page.inputValue(MODE), await l.page.inputValue(MODEL)];
+        if (shown[0] === 'bypassPermissions' && shown[1] === 'opus') return true;
+        await l.page.keyboard.press('Escape');
+        await l.page.waitForSelector('#right-zone[data-pane="new"]', { state: 'detached' });
+        return false;
+      }, 'the new form opened after the next list starts with the saved choices');
+      assert.equal(
+        await l.page.locator(`${MODE} option:checked`).textContent(),
+        'Allow everything (bypass permissions)',
+      );
+      assert.equal(await l.page.locator(WARNING).isVisible(), true);
+      assert.equal(
+        await l.page.locator(WARNING).textContent(),
+        'Allow everything: Claude runs every tool without asking you, and the answer panel shows no permission prompts.',
+      );
+      await l.page.selectOption(MODE, 'plan');
+      assert.equal(await l.page.locator(WARNING).isVisible(), false, 'no warning for plan');
+      await l.page.selectOption(MODE, 'bypassPermissions');
+      assert.equal(await l.page.locator(WARNING).isVisible(), true);
+      await l.page.selectOption(MODEL, 'sonnet');
+      await l.page.fill('#cards input[name="directory"]', dir);
+      await l.page.locator('#cards button', { hasText: 'Start' }).click();
+
+      let started: string[] | undefined;
+      await until(() => {
+        started = readRecords(l.d.record).flatMap((one) =>
+          one.ev === 'start' && one.argv.includes('--session-id') ? [one.argv] : [],
+        )[0];
+        return started !== undefined;
+      }, 'the stand-in started');
+      const id = started?.[started.indexOf('--session-id') + 1] ?? '';
+      assert.deepEqual(
+        started,
+        hooked(l.d, [
+          '--session-id',
+          id,
+          '--permission-mode',
+          'bypassPermissions',
+          '--model',
+          'sonnet',
+        ]),
+      );
+
+      await l.page.locator('#new-button').click();
+      await l.page.waitForSelector('#right-zone[data-pane="new"]', { state: 'attached' });
+      assert.deepEqual(
+        [await l.page.inputValue(MODE), await l.page.inputValue(MODEL)],
+        ['bypassPermissions', 'opus'],
+        'the next form starts from the settings again',
+      );
       assert.deepEqual(l.problems, []);
     },
   );

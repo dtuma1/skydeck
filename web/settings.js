@@ -522,7 +522,7 @@ export function createSettingsDialog(root, deps) {
     if (setting.kind === 'change') {
       if (setting.control === 'choice') {
         const select = document.createElement('select');
-        for (const choice of setting.choices) {
+        for (const choice of setting.nullable ? ['', ...setting.choices] : setting.choices) {
           const option = document.createElement('option');
           option.value = choice;
           option.textContent = choice;
@@ -601,7 +601,7 @@ export function createSettingsDialog(root, deps) {
         const words = row.entry.words;
         setOptions(
           /** @type {HTMLSelectElement} */ (row.control),
-          setting.choices,
+          setting.nullable ? ['', ...setting.choices] : setting.choices,
           (choice) => words[choice] ?? choice,
         );
       }

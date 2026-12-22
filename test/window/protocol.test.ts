@@ -143,6 +143,32 @@ const VALID: Record<string, PageMessage> = {
     cols: 120,
     rows: 40,
   },
+  "act new, with the form's permission mode and model": {
+    t: 'act',
+    id: 2,
+    kind: 'new',
+    dir: '/home/u/project',
+    label: '',
+    group: '',
+    flags: '',
+    mode: 'bypassPermissions',
+    model: 'opus',
+    cols: 120,
+    rows: 40,
+  },
+  'act new, with neither': {
+    t: 'act',
+    id: 2,
+    kind: 'new',
+    dir: '/home/u/project',
+    label: '',
+    group: '',
+    flags: '',
+    mode: null,
+    model: null,
+    cols: 120,
+    rows: 40,
+  },
   'act close-terminal': { t: 'act', id: 3, kind: 'close-terminal', term: TERM },
   'act open-link': { t: 'act', id: 0, kind: 'open-link', url: 'https://github.com/a/b/pull/1' },
   // Stage D (plan D 2.2).
@@ -245,10 +271,13 @@ describe('parsePageMessage: every page message of stages A and D', () => {
     });
 
     for (const field of Object.keys(message)) {
-      // The optional fields: `input.binary`, and act resume's `flags` (#188; without it: 'act resume').
+      // The optional fields: `input.binary`, act resume's `flags` (#188; without it: 'act resume')
+      // and act new's `mode` and `model` (S2 12.6; without them: 'act new').
+      const kind = (message as Record<string, unknown>)['kind'];
       const optional =
         field === 'binary' ||
-        ((message as Record<string, unknown>)['kind'] === 'resume' && field === 'flags');
+        (kind === 'resume' && field === 'flags') ||
+        (kind === 'new' && (field === 'mode' || field === 'model'));
       if (!optional) {
         test(`${name} without ${field} → refused`, () => {
           const copy: Record<string, unknown> = { ...message };
@@ -460,7 +489,7 @@ describe('parsePageMessage: what is refused', () => {
 
   test("every act's id is a whole number from 0 (stage A's, stage D's and F18's kinds alike)", () => {
     const acts = Object.entries(VALID).filter(([, message]) => message.t === 'act');
-    assert.equal(acts.length, 23); // #188's two act resume with flags, F44's park and unpark, S2 12.4's unread and read, #199's shell
+    assert.equal(acts.length, 25); // S2 12.6's two act new with mode and model, #188's two act resume with flags, F44's park and unpark, S2 12.4's unread and read, #199's shell
     for (const [name, message] of acts) {
       for (const id of [-1, 1.5, 2 ** 53]) {
         refused(page({ ...message, id }));

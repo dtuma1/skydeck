@@ -180,6 +180,7 @@ const activeIs = (page: Page): Promise<string> =>
     const active = document.activeElement;
     if (!(active instanceof HTMLElement)) return '';
     if (active instanceof HTMLInputElement) return `input:${active.name}`;
+    if (active instanceof HTMLSelectElement) return `select:${active.name}`;
     return active.className;
   });
 
@@ -404,12 +405,12 @@ test("the new form's group suggestion", async (t) => {
   );
 
   await t.test(
-    'the keyboard: Tab from the Group field reaches the chip, then the flags field; Enter and Space on it fill the field and start nothing; no list key acts there; Enter in a field then starts with the group',
+    'the keyboard: Tab from the Group field reaches the chip, then the permission mode, the model and the flags field; Enter and Space on it fill the field and start nothing; no list key acts there; Enter in a field then starts with the group',
     async (t) => {
       const w = await world(t, chromium);
       await openForm(w.page, S1);
       const order: string[] = [];
-      for (let i = 0; i < 5; i++) {
+      for (let i = 0; i < 7; i++) {
         await w.page.keyboard.press('Tab');
         order.push(await activeIs(w.page));
       }
@@ -417,11 +418,15 @@ test("the new form's group suggestion", async (t) => {
         'input:label',
         'input:group',
         'card-group-chip mono',
+        'select:mode',
+        'select:model',
         'input:flags',
         'card-button card-star',
       ]);
       await w.page.keyboard.press('Shift+Tab');
       assert.equal(await activeIs(w.page), 'input:flags');
+      await w.page.keyboard.press('Shift+Tab');
+      await w.page.keyboard.press('Shift+Tab');
       await w.page.keyboard.press('Shift+Tab');
       assert.equal(await activeIs(w.page), 'card-group-chip mono', 'Shift+Tab back');
       await w.page.keyboard.press('Shift+Tab');

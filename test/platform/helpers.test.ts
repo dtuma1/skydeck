@@ -1234,6 +1234,8 @@ describe('writeWindowConfig (A32)', () => {
       envHint: 'on',
       sessionHint: 'on',
       newDir: null,
+      newMode: null,
+      newModel: null,
       icon: 'blue',
     });
   });
@@ -1257,6 +1259,8 @@ describe('writeWindowConfig (A32)', () => {
       envHint: 'on',
       sessionHint: 'on',
       newDir: null,
+      newMode: null,
+      newModel: null,
       icon: 'blue',
     });
     assert.ok(edgeStub.startsWith(`${s.root}/`), edgeStub);
@@ -1288,6 +1292,8 @@ describe('writeWindowConfig (A32)', () => {
       envHint: 'on',
       sessionHint: 'on',
       newDir: null,
+      newMode: null,
+      newModel: null,
       icon: 'blue',
     });
   });
