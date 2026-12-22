@@ -11,7 +11,7 @@ import {
   withSettings,
 } from '../../src/claude/launch.ts';
 import type { Deck } from '../../src/sessions/deck.ts';
-import { storedSettingsValue } from '../../src/sessions/ingest.ts';
+import { spoolPending, storedSettingsValue } from '../../src/sessions/ingest.ts';
 import { S1, T0, testPlatform } from '../helpers/platform.ts';
 import { hookInput, spoolName, spoolText } from '../helpers/spool.ts';
 
@@ -88,5 +88,17 @@ describe('what is recorded of a window launch', () => {
       '--settings',
       '/w/mine.json',
     ]);
+  });
+
+  test('spoolPending: an event file not ingested yet, not a temporary or a bad one', (t) => {
+    const { platform, places } = testPlatform(t);
+    const deck = { platform, places } as Deck;
+    assert.equal(spoolPending(deck), false);
+    mkdirSync(places.badDir, { recursive: true });
+    writeFileSync(join(places.spoolDir, '.x.ev.tmp'), '');
+    writeFileSync(join(places.badDir, 'y.ev'), '');
+    assert.equal(spoolPending(deck), false);
+    writeFileSync(join(places.spoolDir, '1-0-1.ev'), '');
+    assert.equal(spoolPending(deck), true);
   });
 });

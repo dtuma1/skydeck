@@ -104,13 +104,15 @@ export interface LaunchSettingsDeps {
   dir: string;
   /** The hook group; null while the server has no settings file (a launch then gets none). */
   group(): Record<string, unknown> | null;
+  /** The spool holds an event not ingested yet: a start in it may name a copy. */
+  pending(): boolean;
   log(line: string): void;
 }
 
 export interface LaunchSettings {
   /** The command a window terminal `term` starts: `--settings` names the hook's settings. */
   argvFor(argv: readonly string[], cwd: string, term: string): string[];
-  /** Removes the copies of terminals not in `keep`. */
+  /** Removes the copies of terminals not in `keep`, once no start in the spool may name one. */
   sweep(keep: ReadonlySet<string>): void;
 }
 
@@ -148,6 +150,7 @@ export function createLaunchSettings(deps: LaunchSettingsDeps): LaunchSettings {
       return withSettings(argv, copy);
     },
     sweep(keep) {
+      if (deps.pending()) return;
       for (const name of files.list(dir)) {
         const term = name.replace(/\.(json|flag)$/, '');
         if (term !== name && !keep.has(term)) files.remove(posix.join(dir, name));

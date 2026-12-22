@@ -25,6 +25,7 @@ import { isoFromNs } from '../platform/time.ts';
 import type { HttpListener, Ns, Platform } from '../platform/types.ts';
 import { openDeck } from '../sessions/deck.ts';
 import type { Deck } from '../sessions/deck.ts';
+import { spoolPending } from '../sessions/ingest.ts';
 import type { ListRow } from '../sessions/list.ts';
 import { migratedLine } from '../store/store.ts';
 import type { LaunchSpec, Terminal } from '../terminals/types.ts';
@@ -531,6 +532,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       file: deck.places.hookSettings,
       dir: deck.places.hookSettingsDir,
       group: () => (hookReady && hookToken !== null ? hookGroup(boundPort, hookToken) : null),
+      pending: () => spoolPending(deck),
       log: quietLog,
     });
     const interop = createInteropFrom(
@@ -1126,7 +1128,6 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
     };
     created.onChange(() => {
       lookAtPrompts();
-      if (ready) launchSettings.sweep(new Set(created.list().map((term) => term.id)));
       fillFreedNumbers('change'); // #189: a number this change freed goes to one that waits first
       // #189 meets F44: a change inside the parked numbers' setting is pushed after its fill.
       if (parkedSyncing) pushHeld = true;
@@ -1174,6 +1175,8 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         fillFreedNumbers('refresh'); // #189: before the freeze, which then keeps the rows there
         tookOpen(true); // F42: the kept order and the restore's order take Open; it never throws
         lookAtPrompts();
+        // S2 8.2.10: after the refresh's ingest, so a start still in the spool keeps its copy.
+        if (ready) launchSettings.sweep(new Set(created.list().map((term) => term.id)));
       },
       // F44: an act's write (reloadNow) sets the numbers before the lists go out; it never throws.
       afterReload: parkedNow,

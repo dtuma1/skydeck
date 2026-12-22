@@ -100,7 +100,11 @@ describe('the settings file', () => {
 });
 
 describe('the command a window terminal starts', () => {
-  const rig = (t: TestContext, group: Record<string, unknown> | null = hookGroup(7681, TOKEN)) => {
+  const rig = (
+    t: TestContext,
+    group: Record<string, unknown> | null = hookGroup(7681, TOKEN),
+    pending: () => boolean = () => false,
+  ) => {
     const { platform, sandbox } = testPlatform(t);
     const file = join(sandbox.home, 'state', 'permission-hook.json');
     const dir = join(sandbox.home, 'state', 'hook-settings');
@@ -110,6 +114,7 @@ describe('the command a window terminal starts', () => {
       file,
       dir,
       group: () => group,
+      pending,
       log: (line) => logs.push(line),
     });
     return { settings, file, dir, logs, home: sandbox.home, files: platform.files };
@@ -235,6 +240,18 @@ describe('the command a window terminal starts', () => {
     settings.argvFor(['claude', '--settings', '{}'], '/w', 'gone');
     settings.sweep(new Set(['keep']));
     assert.deepEqual(files.list(dir), ['keep.flag', 'keep.json']);
+  });
+
+  test('sweep keeps a gone terminal’s copies while a start in the spool may name them', (t) => {
+    let pending = true;
+    const { settings, dir, files } = rig(t, undefined, () => pending);
+    settings.argvFor(['claude', '--settings', '{}'], '/w', 'gone');
+    settings.sweep(new Set());
+    assert.deepEqual(files.list(dir), ['gone.flag', 'gone.json']);
+    assert.equal(files.readText(join(dir, 'gone.flag')), '{}');
+    pending = false;
+    settings.sweep(new Set());
+    assert.deepEqual(files.list(dir), []);
   });
 });
 

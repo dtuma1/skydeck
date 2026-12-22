@@ -71,6 +71,13 @@ export function storedSettingsValue(deck: Deck): (value: string) => string | nul
   };
 }
 
+/** Whether the spool holds an event the store has not taken yet. */
+export function spoolPending(deck: Deck): boolean {
+  return deck.platform.files
+    .list(deck.places.spoolDir)
+    .some((name) => !name.startsWith('.') && name.endsWith('.ev'));
+}
+
 export function ingestSpool(deck: Deck): IngestResult {
   const { files } = deck.platform;
   const { spoolDir } = deck.places;
