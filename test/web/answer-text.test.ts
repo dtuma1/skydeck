@@ -1,0 +1,94 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import type { PromptPayload, PromptQuestion } from '../../src/window/protocol.ts';
+import {
+  agentLine,
+  answerNote,
+  answersOf,
+  emptyDraft,
+  moreLine,
+  pick,
+  titleOf,
+  typeOther,
+} from '../../web/answer-text.js';
+
+const ONE: PromptQuestion = {
+  question: 'Which colour?',
+  header: null,
+  multiSelect: false,
+  options: [
+    { label: 'Red', description: null },
+    { label: 'Blue', description: null },
+  ],
+};
+const MANY: PromptQuestion = { ...ONE, question: 'Which sizes?', multiSelect: true };
+const BASH = {
+  id: '0123456789abcdef',
+  kind: 'permission',
+  agent: null,
+  agentType: null,
+  tool: 'Bash',
+  summary: '',
+  input: 'ls',
+  more: 0,
+  description: null,
+  always: [],
+} satisfies PromptPayload;
+
+describe('the panel’s words', () => {
+  test('title, the subagent that asks, a cut input', () => {
+    assert.equal(titleOf(BASH), 'Allow Bash?');
+    assert.equal(titleOf({ ...BASH, kind: 'question', questions: [ONE] }), 'Claude asks');
+    assert.equal(agentLine(BASH), null);
+    assert.equal(agentLine({ ...BASH, agent: 'a1', agentType: 'Explore' }), 'asked by Explore');
+    assert.equal(agentLine({ ...BASH, agent: 'a1' }), 'asked by a subagent');
+    assert.equal(moreLine(0), null);
+    assert.equal(moreLine(12), '… 12 more characters, not shown');
+  });
+
+  test('answerNote: none when taken, the lost line, else the server’s words', () => {
+    assert.equal(answerNote({ ok: true, error: null }, 'lost'), null);
+    assert.match(answerNote({ ok: false, error: 'lost' }, 'lost') ?? '', /connection dropped/);
+    assert.equal(
+      answerNote({ ok: false, error: 'Claude no longer asks this' }, 'lost'),
+      'The answer did not go: Claude no longer asks this.',
+    );
+  });
+});
+
+describe('a question’s draft', () => {
+  test('a single choice takes one pick, and drops its own answer', () => {
+    const draft = typeOther(ONE, emptyDraft([ONE])[0]!, 'Teal');
+    assert.deepEqual(pick(ONE, draft, 'Red'), { labels: ['Red'], other: '', note: '' });
+    assert.deepEqual(pick(ONE, pick(ONE, draft, 'Red'), 'Blue').labels, ['Blue']);
+  });
+
+  test('its own answer replaces the pick of a single choice, not of a multiple one', () => {
+    assert.deepEqual(typeOther(ONE, { labels: ['Red'], other: '', note: '' }, 'Teal').labels, []);
+    assert.deepEqual(typeOther(ONE, { labels: ['Red'], other: '', note: '' }, ' ').labels, ['Red']);
+    assert.deepEqual(typeOther(MANY, { labels: ['Red'], other: '', note: '' }, 'XL').labels, [
+      'Red',
+    ]);
+  });
+
+  test('a multiple choice turns each on and off, in the options’ order', () => {
+    const start = emptyDraft([MANY])[0]!;
+    const both = pick(MANY, pick(MANY, start, 'Blue'), 'Red');
+    assert.deepEqual(both.labels, ['Red', 'Blue']);
+    assert.deepEqual(pick(MANY, both, 'Red').labels, ['Blue']);
+  });
+
+  test('answersOf: null until every question has an answer; trimmed text, null when empty', () => {
+    const drafts = emptyDraft([ONE, MANY]);
+    assert.equal(answersOf([ONE, MANY], drafts), null);
+    drafts[0] = { labels: ['Red'], other: '', note: '  ' };
+    assert.equal(answersOf([ONE, MANY], drafts), null);
+    drafts[1] = { labels: [], other: ' XL ', note: ' big ' };
+    assert.deepEqual(answersOf([ONE, MANY], drafts), [
+      { labels: ['Red'], other: null, note: null },
+      { labels: [], other: 'XL', note: 'big' },
+    ]);
+    assert.equal(answersOf([ONE], [{ labels: ['Red'], other: 'Teal', note: '' }]), null);
+  });
+});

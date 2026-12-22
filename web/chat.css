@@ -363,7 +363,7 @@
 .chat-jump {
   position: absolute;
   right: 20px;
-  bottom: calc(14px + var(--composer-height, 0px));
+  bottom: calc(14px + var(--composer-height, 0px) + var(--answer-height, 0px));
   padding: 4px 12px;
   border: 1px solid var(--line2);
   border-radius: 16px;

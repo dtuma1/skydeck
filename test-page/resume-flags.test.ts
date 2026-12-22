@@ -15,7 +15,7 @@ import { lockKey } from '../src/sessions/resume.ts';
 import { controlClient } from '../src/window/client.ts';
 import { splitFlags } from '../src/window/flags.ts';
 import { S1, S2 } from '../test/helpers/platform.ts';
-import { connectTestPage } from '../test/helpers/window.ts';
+import { connectTestPage, hooked } from '../test/helpers/window.ts';
 import { flagsText } from '../web/favourite-text.js';
 import { browser, newPage } from './helpers/browser.ts';
 import {
@@ -769,7 +769,7 @@ async function realServerCases(t: TestContext, chromium: Browser): Promise<void>
       const first = await untilTerminalOf(l.page, S1);
       await untilScreen(l.page, promptOf(S1));
       assert.deepEqual(startsOf(l), [
-        ['--resume', S1, '--model', 'example', '--append-system-prompt', 'be brief'],
+        hooked(l.d, ['--resume', S1, '--model', 'example', '--append-system-prompt', 'be brief']),
       ]);
       // Recorded as every start is: the header says it once the stand-in has reported its start
       // (its tooltip holds the whole, the item is cut at 40 characters).
@@ -796,14 +796,10 @@ async function realServerCases(t: TestContext, chromium: Browser): Promise<void>
       await l.page.locator('#cards .card-actions button', { hasText: 'Resume here' }).click();
       await untilTerminalOf(l.page, S1);
       await untilScreen(l.page, promptOf(S1));
-      assert.deepEqual(startsOf(l).at(-1), [
-        '--resume',
-        S1,
-        '--model',
-        'example',
-        '--append-system-prompt',
-        'be brief',
-      ]);
+      assert.deepEqual(
+        startsOf(l).at(-1),
+        hooked(l.d, ['--resume', S1, '--model', 'example', '--append-system-prompt', 'be brief']),
+      );
       assert.deepEqual(l.problems, []);
     },
   );
@@ -846,7 +842,10 @@ async function realServerCases(t: TestContext, chromium: Browser): Promise<void>
       await l.page.keyboard.press('Enter');
       const second = await untilTerminalOf(l.page, S1);
       await untilScreen(l.page, promptOf(S1));
-      assert.deepEqual(startsOf(l).at(-1), ['--resume', S1, '--model', 'example', '--verbose']);
+      assert.deepEqual(
+        startsOf(l).at(-1),
+        hooked(l.d, ['--resume', S1, '--model', 'example', '--verbose']),
+      );
 
       // f from the list on the ended bar does the same; Esc then leaves the plain card.
       p.send({ t: 'input', term: second, data: '/exit\r' });

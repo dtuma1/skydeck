@@ -134,14 +134,15 @@ export function createComposer(root, deps) {
      * Shows the composer of the session `id` for the pane (null: none, hidden).
      * @param {string | null} id
      * @param {import('./pane.js').Pane} pane
+     * @param {boolean} [asking] the answer panel shows a prompt of the session
      */
-    show(id, pane) {
+    show(id, pane, asking = false) {
       host.hidden = id === null;
       if (id !== session) {
         session = id;
         box.value = id === null ? '' : drafts.get(id);
       }
-      mode = id === null ? null : composerMode(pane);
+      mode = id === null ? null : composerMode(pane, asking);
       paint();
     },
     /** @returns {boolean} whether the box has the keyboard */

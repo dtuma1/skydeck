@@ -14,6 +14,7 @@ import type { Browser, Page } from 'playwright';
 
 import { sleep } from '../test/helpers/keeper.ts';
 import { S1, S2, S3 } from '../test/helpers/platform.ts';
+import { hooked } from '../test/helpers/window.ts';
 import { browser, newPage } from './helpers/browser.ts';
 import {
   active,
@@ -1144,7 +1145,7 @@ test('#166: the dialog "Restart" for a session that runs in a terminal of the wi
       const starts = recordsOf(l.d.record, S1).flatMap((one) =>
         one.ev === 'start' ? [one.argv] : [],
       );
-      assert.deepEqual(starts.at(-1), ['--resume', S1, '--model', 'example']);
+      assert.deepEqual(starts.at(-1), hooked(l.d, ['--resume', S1, '--model', 'example']));
       const slot = await l.page.evaluate(
         (id) => document.querySelector(`#list [data-id="${id}"] .row-slot`)?.textContent ?? '',
         S1,
