@@ -155,10 +155,12 @@ const DESTINATIONS: Readonly<Record<string, string>> = {
 };
 
 const isText = (value: unknown): value is string => typeof value === 'string';
+const wordOf = (table: Readonly<Record<string, string>>, key: unknown): string | undefined =>
+  isText(key) && Object.hasOwn(table, key) ? table[key] : undefined;
 
 /** What a permission suggestion does, in words; null when it is not a kind this describes exactly. */
 export function suggestionText(s: Json): string | null {
-  const destination = DESTINATIONS[String(s['destination'])];
+  const destination = wordOf(DESTINATIONS, s['destination']);
   if (destination === undefined) return null;
   const where = ` (${destination})`;
   const rules = s['rules'];
@@ -179,7 +181,7 @@ export function suggestionText(s: Json): string | null {
     if (!directories.every(isText)) return null;
     return `always allow access to ${directories.join(', ')}${where}`;
   }
-  const mode = MODES[String(s['mode'])];
+  const mode = wordOf(MODES, s['mode']);
   if (s['type'] === 'setMode' && mode !== undefined) return `switch to ${mode}${where}`;
   return null;
 }

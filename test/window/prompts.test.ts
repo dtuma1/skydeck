@@ -341,6 +341,8 @@ describe('the decisions Claude Code gets', () => {
       { ...RULE, rules: [{ toolName: 5 }] },
       { ...RULE, rules: [] },
       { type: 'setMode', mode: 'yolo', destination: 'session' },
+      { type: 'setMode', mode: 'toString', destination: 'session' },
+      { ...RULE, destination: 'constructor' },
       { type: 'addDirectories', directories: [1], destination: 'session' },
     ];
     for (const suggestion of unknown) {
