@@ -301,6 +301,9 @@ test('the answer panel above the composer', async (t) => {
     await panel(l).getByRole('radio', { name: /Red/ }).check();
     await panel(l).getByRole('textbox', { name: 'Your own answer: Which colour?' }).fill('Teal');
     assert.equal(await panel(l).getByRole('radio', { name: /Red/ }).isChecked(), false);
+    for (const box of await panel(l).locator('.answer-other, .answer-note').all()) {
+      assert.equal(await box.getAttribute('maxlength'), '21845', 'within the answer’s 64 KiB');
+    }
     await panel(l).getByRole('checkbox', { name: 'S' }).check();
     await panel(l).getByRole('button', { name: 'Submit' }).click();
     assert.deepEqual((await nthAnswer(l, 1))['decision'], {

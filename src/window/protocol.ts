@@ -18,6 +18,7 @@
  */
 import { isAgentId } from '../claude/chat-types.ts';
 import type { ChatMessage } from '../claude/chat-types.ts';
+import { MAX_LABEL_BYTES, MAX_OPTIONS, MAX_QUESTIONS } from '../claude/permission-request.ts';
 import type {
   PromptOption,
   PromptQuestion,
@@ -1321,12 +1322,10 @@ const SETTING_VALUE: Check = (value, where) => {
   return typeof value === 'string' ? PATH(value, where) : `${where}: wrong type`;
 };
 
-/** S2 8.2.10: the most questions and options a page answers, and the size of its own text. */
-export const MAX_QUESTIONS = 16;
-const MAX_LABELS = 64;
+/** S2 8.2.10: the size of a page's own text in an answer. */
 const ANSWER_TEXT = text(NOTE_LIMIT);
 const QUESTION_ANSWER = object({
-  labels: list(PATH, false, true, MAX_LABELS),
+  labels: list(text(MAX_LABEL_BYTES), false, true, MAX_OPTIONS),
   other: nullable(ANSWER_TEXT),
   note: nullable(ANSWER_TEXT),
 });

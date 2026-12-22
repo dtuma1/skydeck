@@ -2532,7 +2532,7 @@ method, no `Origin`, no query string, the token in `Authorization: Bearer <token
 then reads the body, at most 10 MiB. A request is held only while it can be answered here: a
 request of a session no running terminal of the window shows, or whose main chat no page watches
 (8.2.9), is answered `{}` at once, and Claude Code then shows its own dialog as without the hook. ExitPlanMode is answered `{}` too, and so is a question the
-panel cannot show (`src/claude/permission-request.ts` parses the body and makes every reply). Every other request is held in memory (`src/window/prompts.ts`) under a random
+panel cannot show and answer in full: a malformed question or option (refused, never dropped), a label twice, more than 16 questions or 64 options, or a label that is not well formed or longer than 4096 UTF-8 bytes, the limits of the `answer` act (8.2.3) (`src/claude/permission-request.ts` parses the body and makes every reply). Every other request is held in memory (`src/window/prompts.ts`) under a random
 id of 8 bytes, and its session's `prompt` (8.2.3) goes to every page. A session shows its oldest
 held request.
 

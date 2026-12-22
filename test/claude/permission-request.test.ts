@@ -212,6 +212,47 @@ describe('the view of a request', () => {
   });
 });
 
+describe('the questions a page can answer', () => {
+  const question = (n: number, options: unknown[]) => ({ question: `q${n}?`, options });
+  const labels = (count: number) => Array.from({ length: count }, (_, i) => ({ label: `o${i}` }));
+
+  test('up to what a page’s answer carries: 16 questions, 64 options, labels of 4096 UTF-8 bytes', () => {
+    const most = Array.from({ length: 16 }, (_, n) => question(n, labels(64)));
+    assert.equal(ask(most).view?.kind, 'question');
+    assert.equal(ask([question(0, [{ label: 'é'.repeat(2048) }])]).view?.kind, 'question');
+  });
+
+  test('more than that, or a label a page cannot send back, and no page is asked', () => {
+    for (const [why, questions] of [
+      ['17 questions', Array.from({ length: 17 }, (_, n) => question(n, labels(1)))],
+      ['65 options', [question(0, labels(65))]],
+      ['a label of 4098 bytes', [question(0, [{ label: 'é'.repeat(2049) }])]],
+      ['a lone surrogate', [question(0, [{ label: 'a\ud800' }])]],
+    ] as const) {
+      assert.equal(ask(questions).view, null, why);
+    }
+  });
+
+  test('a malformed option is refused, never dropped', () => {
+    for (const options of [
+      [{ label: 'Red' }, 'Blue'],
+      [{ label: 'Red' }, { label: 5 }],
+      [{ label: 'Red' }, null],
+    ]) {
+      assert.equal(ask([question(0, options)]).view, null, JSON.stringify(options));
+    }
+  });
+
+  test('a question named __proto__ keeps its answer and its note', () => {
+    const request = ask([{ question: '__proto__', options: [{ label: 'Yes' }] }]);
+    const got = answersReply(request, [{ labels: ['Yes'], other: null, note: 'sure' }]);
+    assert.ok(got !== null && 'hookSpecificOutput' in got);
+    const input = got.hookSpecificOutput.decision['updatedInput'] as Record<string, unknown>;
+    assert.equal(JSON.stringify(input['answers']), '{"__proto__":"Yes"}');
+    assert.equal(JSON.stringify(input['annotations']), '{"__proto__":{"notes":"sure"}}');
+  });
+});
+
 describe('the replies Claude Code gets', () => {
   test('allow, allow always with the request’s own suggestions, deny with an interrupt', () => {
     assert.deepEqual(allowReply(), decided({ behavior: 'allow' }));

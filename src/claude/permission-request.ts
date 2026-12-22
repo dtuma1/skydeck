@@ -142,28 +142,42 @@ function summaryOf(input: Json): string {
   return key === undefined ? '' : String(input[key]).split('\n')[0]!.slice(0, MAX_SUMMARY);
 }
 
-/** The questions of an AskUserQuestion input, or null when it holds none a page can answer. */
+/** The most questions, and options of one question, a page's answer carries. */
+export const MAX_QUESTIONS = 16;
+export const MAX_OPTIONS = 64;
+/** The most UTF-8 bytes of an option's label a page's answer carries. */
+export const MAX_LABEL_BYTES = 4096;
+
+const utf8 = new TextEncoder();
+const isOption = (o: unknown): o is Json & { label: string } =>
+  isRecord(o) &&
+  isText(o['label']) &&
+  o['label'].isWellFormed() &&
+  utf8.encode(o['label']).length <= MAX_LABEL_BYTES;
+
+/**
+ * The questions of an AskUserQuestion input; null when a page cannot answer every one of them in
+ * full: a malformed question or option, a label twice, or more than a page's answer carries.
+ */
 export function questionsOf(input: Json): PromptQuestion[] | null {
   const questions = input['questions'];
   if (!Array.isArray(questions) || questions.length === 0) return null;
+  if (questions.length > MAX_QUESTIONS) return null;
   const out: PromptQuestion[] = [];
   for (const q of questions) {
-    if (!isRecord(q) || typeof q['question'] !== 'string' || !Array.isArray(q['options'])) {
+    if (!isRecord(q) || !isText(q['question']) || !Array.isArray(q['options'])) return null;
+    const options: unknown[] = q['options'];
+    if (options.length === 0 || options.length > MAX_OPTIONS || !options.every(isOption)) {
       return null;
     }
-    const options = q['options'].filter(
-      (o): o is Json => isRecord(o) && typeof o['label'] === 'string',
-    );
-    if (options.length === 0) return null;
-    const labels = new Set(options.map((o) => o['label']));
-    if (labels.size !== options.length) return null;
+    if (new Set(options.map((o) => o.label)).size !== options.length) return null;
     out.push({
       question: q['question'],
-      header: typeof q['header'] === 'string' ? q['header'] : null,
+      header: isText(q['header']) ? q['header'] : null,
       multiSelect: q['multiSelect'] === true,
       options: options.map((o) => ({
-        label: String(o['label']),
-        description: typeof o['description'] === 'string' ? o['description'] : null,
+        label: o.label,
+        description: isText(o['description']) ? o['description'] : null,
       })),
     });
   }
@@ -260,8 +274,8 @@ export function answersReply(
   if (request.view?.kind !== 'question') return null;
   const { questions } = request.view;
   if (answers.length !== questions.length) return null;
-  const byQuestion: Record<string, string> = {};
-  const annotations: Record<string, { notes: string }> = {};
+  const byQuestion: [string, string][] = [];
+  const annotations: [string, { notes: string }][] = [];
   for (const [i, q] of questions.entries()) {
     const answer = answers[i]!;
     const known = new Set(q.options.map((o) => o.label));
@@ -269,11 +283,11 @@ export function answersReply(
     const other = answer.other?.trim() ?? '';
     const picks = [...answer.labels, ...(other === '' ? [] : [other])];
     if (picks.length === 0 || (!q.multiSelect && picks.length !== 1)) return null;
-    byQuestion[q.question] = picks.join(', ');
+    byQuestion.push([q.question, picks.join(', ')]);
     const note = answer.note?.trim() ?? '';
-    if (note !== '') annotations[q.question] = { notes: note };
+    if (note !== '') annotations.push([q.question, { notes: note }]);
   }
-  const updatedInput: Json = { ...request.raw.input, answers: byQuestion };
-  if (Object.keys(annotations).length > 0) updatedInput['annotations'] = annotations;
+  const updatedInput: Json = { ...request.raw.input, answers: Object.fromEntries(byQuestion) };
+  if (annotations.length > 0) updatedInput['annotations'] = Object.fromEntries(annotations);
   return decided({ behavior: 'allow', updatedInput });
 }

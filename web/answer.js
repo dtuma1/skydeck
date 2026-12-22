@@ -1,4 +1,5 @@
 import {
+  ANSWER_MAX_CHARS,
   ANSWER_TEXTS,
   SETTLE_MS,
   agentLine,
@@ -257,6 +258,7 @@ export function createAnswerPanel(root, deps) {
       box.appendChild(label);
     }
     other.type = 'text';
+    other.maxLength = ANSWER_MAX_CHARS;
     other.placeholder = ANSWER_TEXTS.other;
     other.setAttribute('aria-label', `${ANSWER_TEXTS.other}: ${question.question}`);
     other.addEventListener('input', () =>
@@ -264,6 +266,7 @@ export function createAnswerPanel(root, deps) {
     );
     const note = /** @type {HTMLInputElement} */ (element('input', 'answer-note'));
     note.type = 'text';
+    note.maxLength = ANSWER_MAX_CHARS;
     note.placeholder = ANSWER_TEXTS.note;
     note.setAttribute('aria-label', `${ANSWER_TEXTS.note}: ${question.question}`);
     note.value = draftOf(prompt)[index]?.note ?? '';
