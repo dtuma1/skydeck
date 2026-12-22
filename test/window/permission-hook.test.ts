@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
 import type { TestContext } from 'node:test';
 
+import type { PermissionRequest } from '../../src/claude/permission-request.ts';
 import {
   createLaunchSettings,
   HOOK_PATH,
@@ -27,7 +28,7 @@ import {
   writeHookSettings,
 } from '../../src/window/permission-hook.ts';
 import { createPrompts } from '../../src/window/prompts.ts';
-import type { HookInput, HookReply, Prompts } from '../../src/window/prompts.ts';
+import type { Prompts } from '../../src/window/prompts.ts';
 import { fakeClock, S1, S2, T0, testPlatform } from '../helpers/platform.ts';
 
 const TOKEN = 'ab'.repeat(32);
@@ -261,7 +262,7 @@ const LIMIT = { timeout: 5000 };
 interface Route {
   port: number;
   prompts: Prompts;
-  held: HookInput[];
+  held: PermissionRequest[];
   logs: string[];
 }
 
@@ -271,7 +272,7 @@ async function route(
 ): Promise<Route> {
   const clock = fakeClock(T0);
   const logs: string[] = [];
-  const held: HookInput[] = [];
+  const held: PermissionRequest[] = [];
   let n = 0;
   const prompts = createPrompts({ clock, changed: () => {}, log: (line) => logs.push(line) }, () =>
     (++n).toString(16).padStart(16, '0'),
@@ -369,7 +370,7 @@ describe('POST /hook/permission', () => {
     assert.deepEqual(r.prompts.answer(S1, id, { kind: 'allow' }), { ok: true });
     const got = await sent.status;
     assert.equal(got.status, 200);
-    assert.deepEqual(JSON.parse(got.body) as HookReply, {
+    assert.deepEqual(JSON.parse(got.body), {
       hookSpecificOutput: { hookEventName: 'PermissionRequest', decision: { behavior: 'allow' } },
     });
   });

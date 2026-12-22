@@ -7,12 +7,18 @@ import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { posix } from 'node:path';
 
-import { readSettingsValue, withPermissionHook } from '../claude/hook-settings.ts';
+import {
+  permissionHookGroup,
+  permissionHookSettingsText,
+  readSettingsValue,
+  withPermissionHook,
+} from '../claude/hook-settings.ts';
 import { settingsValues, withSettings } from '../claude/launch.ts';
+import { NO_DECISION, parsePermissionRequest } from '../claude/permission-request.ts';
+import type { HookReply } from '../claude/permission-request.ts';
 import type { Files } from '../platform/types.ts';
 import { securityHeaders } from './assets.ts';
-import { HOOK_TIMEOUT_S, parseHookInput } from './prompts.ts';
-import type { HookReply, Prompts } from './prompts.ts';
+import type { Prompts } from './prompts.ts';
 
 export const HOOK_PATH = '/hook/permission';
 /** The largest hook body read: a Write of a large file is in it. */
@@ -54,17 +60,13 @@ export function loadHookToken(
   throw new Error(`${path} could not be made`);
 }
 
-/** The PermissionRequest hook group that calls this server; the token goes in a header. */
-export function hookGroup(port: number, token: string): Record<string, unknown> {
-  const url = `http://127.0.0.1:${port}${HOOK_PATH}`;
-  const headers = { Authorization: `Bearer ${token}` };
-  return { matcher: '*', hooks: [{ type: 'http', url, headers, timeout: HOOK_TIMEOUT_S }] };
-}
+/** The PermissionRequest hook group that calls this server. */
+export const hookGroup = (port: number, token: string): Record<string, unknown> =>
+  permissionHookGroup(`http://127.0.0.1:${port}${HOOK_PATH}`, token);
 
 /** The settings `--settings` names: one http PermissionRequest hook to this server. */
-export function hookSettingsJson(port: number, token: string): string {
-  return `${JSON.stringify({ hooks: { PermissionRequest: [hookGroup(port, token)] } })}\n`;
-}
+export const hookSettingsJson = (port: number, token: string): string =>
+  permissionHookSettingsText(hookGroup(port, token));
 
 /** Replaces `path` with a 0600 file through a rename: a symbolic link there is replaced, never followed. */
 function writePrivate(files: Files, path: string, text: string): void {
@@ -258,8 +260,8 @@ export function hookRoute(
         refuse(req, res, port, 400, 'bad hook request');
         return;
       }
-      const input = parseHookInput(body);
-      if (input === null) {
+      const request = parsePermissionRequest(body);
+      if (request === null) {
         deps.log('hook: a request that is not a PermissionRequest of a session was refused');
         refuse(req, res, port, 400, 'bad hook request');
         return;
@@ -267,11 +269,11 @@ export function hookRoute(
       const reply = (decision: HookReply): void => {
         answer(res, port, 200, JSON.stringify(decision));
       };
-      if (!deps.answerable(input.session)) {
-        reply({});
+      if (!deps.answerable(request.session)) {
+        reply(NO_DECISION);
         return;
       }
-      const id = deps.prompts.receive(input, reply);
+      const id = deps.prompts.receive(request, reply);
       if (id === null) return;
       res.on('close', () => {
         deps.prompts.cancel(id);

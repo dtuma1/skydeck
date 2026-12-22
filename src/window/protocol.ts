@@ -18,7 +18,15 @@
  */
 import { isAgentId } from '../claude/chat-types.ts';
 import type { ChatMessage } from '../claude/chat-types.ts';
+import type {
+  PromptOption,
+  PromptQuestion,
+  QuestionAnswer,
+  RequestView,
+} from '../claude/permission-request.ts';
 import { isSessionId } from '../claude/session-id.ts';
+
+export type { PromptOption, PromptQuestion, QuestionAnswer };
 
 /** Nanoseconds since the Unix epoch, as a decimal string (messages never carry `bigint`). */
 export type NsText = string;
@@ -325,15 +333,6 @@ export interface ThemeMessage {
   t: 'theme';
   theme: ThemePayload;
 }
-/** S2 8.2.10: what a page answers to one question of an AskUserQuestion, in the question's order. */
-export interface QuestionAnswer {
-  /** The labels of the picked options, each once. */
-  labels: string[];
-  /** The user's own answer, or null. */
-  other: string | null;
-  /** A note to Claude on this question, or null. */
-  note: string | null;
-}
 /** S2 8.2.10: the page's answer to a held prompt. */
 export type AnswerDecision =
   | { kind: 'allow' }
@@ -341,18 +340,6 @@ export type AnswerDecision =
   | { kind: 'deny' }
   | { kind: 'terminal' }
   | { kind: 'answers'; answers: QuestionAnswer[] };
-/** S2 8.2.10: one option of a question as the page shows it. */
-export interface PromptOption {
-  label: string;
-  description: string | null;
-}
-/** S2 8.2.10: one question of an AskUserQuestion. */
-export interface PromptQuestion {
-  question: string;
-  header: string | null;
-  multiSelect: boolean;
-  options: PromptOption[];
-}
 interface PromptBase {
   /** The held request's id: 16 lower-case hex digits. */
   id: string;
@@ -361,26 +348,7 @@ interface PromptBase {
   agentType: string | null;
 }
 /** S2 8.2.10: a held permission request or AskUserQuestion of a session of the window. */
-export type PromptPayload =
-  | (PromptBase & {
-      kind: 'permission';
-      tool: string;
-      summary: string;
-      /** The Bash command, else the input as JSON, cut at 8,000 characters. */
-      input: string;
-      /** How many characters were cut, of the input and of every field. */
-      more: number;
-      description: string | null;
-      /** A Bash input's other fields, a value as JSON unless a text; each cut at 2,000. */
-      fields: { key: string; value: string }[];
-      /** A Bash command that asks to run outside the sandbox. */
-      unsandboxed: boolean;
-      /** False when anything was cut: Allow is not offered, the terminal shows it all. */
-      allow: boolean;
-      /** The rules Allow always would keep, one line each; empty: it is not offered. */
-      always: string[];
-    })
-  | (PromptBase & { kind: 'question'; questions: PromptQuestion[] });
+export type PromptPayload = PromptBase & RequestView;
 /** One chat of the chat feed (S2 8.2.9): a session's main transcript, or one of its subagents'. */
 export interface ChatRefPayload {
   session: string;

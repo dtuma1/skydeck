@@ -41,3 +41,17 @@ export function withPermissionHook(settings: Json, group: Json): Json | null {
   if (!Array.isArray(groups)) return null;
   return { ...settings, hooks: { ...hooks, PermissionRequest: [...groups, group] } };
 }
+
+/** Claude Code's own wait for the permission hook (the group's `timeout`), in seconds. */
+export const HOOK_TIMEOUT_S = 600;
+
+/** The PermissionRequest group that posts to `url`; the token goes in a header, never the address. */
+export function permissionHookGroup(url: string, token: string): Json {
+  const headers = { Authorization: `Bearer ${token}` };
+  return { matcher: '*', hooks: [{ type: 'http', url, headers, timeout: HOOK_TIMEOUT_S }] };
+}
+
+/** Settings of one PermissionRequest group, as the text of a file. */
+export function permissionHookSettingsText(group: Json): string {
+  return `${JSON.stringify({ hooks: { PermissionRequest: [group] } })}\n`;
+}

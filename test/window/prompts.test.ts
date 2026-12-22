@@ -2,27 +2,46 @@ import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
 import {
+  MAX_FIELD,
+  MAX_INPUT,
+  parsePermissionRequest,
+} from '../../src/claude/permission-request.ts';
+import type { HookReply, PermissionRequest } from '../../src/claude/permission-request.ts';
+import {
   ANSWER_REFUSALS,
   createPrompts,
   EXPIRE_MS,
   GRACE_MS,
-  MAX_FIELD,
-  MAX_INPUT,
-  parseHookInput,
-  suggestionText,
   UNSEEN_MS,
 } from '../../src/window/prompts.ts';
-import type {
-  HookDecision,
-  HookInput,
-  HookReply,
-  Prompts,
-  SessionLook,
-} from '../../src/window/prompts.ts';
+import type { Prompts, SessionLook } from '../../src/window/prompts.ts';
 import type { PromptPayload } from '../../src/window/protocol.ts';
 import { fakeClock, S1, S2, T0 } from '../helpers/platform.ts';
 
-const BASH: HookInput = {
+/** What a hook body asks, in the fields a test varies. */
+interface Ask {
+  session: string;
+  agent: string | null;
+  agentType: string | null;
+  tool: string;
+  input: Record<string, unknown>;
+  suggestions: unknown[];
+}
+
+function req(ask: Ask): PermissionRequest {
+  const parsed = parsePermissionRequest({
+    hook_event_name: 'PermissionRequest',
+    session_id: ask.session,
+    tool_name: ask.tool,
+    tool_input: ask.input,
+    permission_suggestions: ask.suggestions,
+    ...(ask.agent === null ? {} : { agent_id: ask.agent }),
+  });
+  assert.ok(parsed !== null);
+  return parsed;
+}
+
+const BASH: Ask = {
   session: S1,
   agent: null,
   agentType: null,
@@ -36,7 +55,7 @@ const RULE = {
   behavior: 'allow',
   destination: 'localSettings',
 };
-const ASK: HookInput = {
+const ASK: Ask = {
   ...BASH,
   tool: 'AskUserQuestion',
   input: {
@@ -63,7 +82,7 @@ interface Rig {
   replies: Map<string, HookReply[]>;
   changes: string[];
   logs: string[];
-  hold(input: HookInput, name?: string): string;
+  hold(ask: Ask, name?: string): string;
 }
 
 function rig(): Rig {
@@ -86,10 +105,10 @@ function rig(): Rig {
     replies,
     changes,
     logs,
-    hold(input, name = 'r') {
+    hold(ask, name = 'r') {
       const got: HookReply[] = [];
       replies.set(name, got);
-      const id = prompts.receive(input, (body) => got.push(body));
+      const id = prompts.receive(req(ask), (body) => got.push(body));
       assert.ok(id !== null, 'held');
       return id;
     },
@@ -100,53 +119,8 @@ const looks =
   (status: string | null, running = true): ((session: string) => SessionLook) =>
   () => ({ status, running });
 
-const allowed = (decision: HookDecision): HookReply => ({
+const allowed = (decision: Record<string, unknown>): HookReply => ({
   hookSpecificOutput: { hookEventName: 'PermissionRequest', decision },
-});
-
-describe('parseHookInput', () => {
-  const body = {
-    session_id: S1,
-    transcript_path: '/t.jsonl',
-    cwd: '/w',
-    hook_event_name: 'PermissionRequest',
-    tool_name: 'Bash',
-    tool_input: { command: 'ls' },
-    permission_suggestions: [RULE, 'not an object'],
-  };
-
-  test('takes the session, tool, input and the object suggestions', () => {
-    assert.deepEqual(parseHookInput(body), {
-      session: S1,
-      agent: null,
-      agentType: null,
-      tool: 'Bash',
-      input: { command: 'ls' },
-      suggestions: [RULE],
-    });
-  });
-
-  test('refuses another event, a session that is not a lower-case UUID, no tool, a bad agent', () => {
-    for (const bad of [
-      { ...body, hook_event_name: 'PreToolUse' },
-      { ...body, session_id: S1.toUpperCase() },
-      { ...body, session_id: '../x' },
-      { ...body, tool_name: 7 },
-      { ...body, tool_name: '' },
-      { ...body, agent_id: '../a' },
-      [],
-      null,
-      'text',
-    ]) {
-      assert.equal(parseHookInput(bad), null, JSON.stringify(bad));
-    }
-  });
-
-  test('a subagent names itself', () => {
-    const got = parseHookInput({ ...body, agent_id: 'a1b2', agent_type: 'Explore' });
-    assert.equal(got?.agent, 'a1b2');
-    assert.equal(got?.agentType, 'Explore');
-  });
 });
 
 describe('the prompt a page gets', () => {
@@ -169,56 +143,6 @@ describe('the prompt a page gets', () => {
       always: ['always allow Bash(ls:*) (local settings)'],
     } satisfies PromptPayload);
     assert.deepEqual(r.changes, [S1]);
-  });
-
-  test('a Bash request shows every other field of its input, and flags one outside the sandbox', () => {
-    const r = rig();
-    r.hold({
-      ...BASH,
-      input: {
-        command: 'ls',
-        description: 'List',
-        dangerouslyDisableSandbox: true,
-        run_in_background: true,
-        timeout: 5000,
-        extra: { a: [1] },
-      },
-    });
-    const got = r.prompts.current(S1);
-    assert.ok(got?.kind === 'permission');
-    assert.deepEqual(got.fields, [
-      { key: 'dangerouslyDisableSandbox', value: 'true' },
-      { key: 'run_in_background', value: 'true' },
-      { key: 'timeout', value: '5000' },
-      { key: 'extra', value: '{"a":[1]}' },
-    ]);
-    assert.equal(got.unsandboxed, true);
-    assert.equal(got.allow, true);
-    for (const value of [false, 'true', 1]) {
-      const other = rig();
-      other.hold({ ...BASH, input: { command: 'ls', dangerouslyDisableSandbox: value } });
-      const got = other.prompts.current(S1);
-      assert.ok(got?.kind === 'permission');
-      assert.equal(got.unsandboxed, false, String(value));
-    }
-  });
-
-  test('another tool: its input as JSON, cut at 8,000 characters; then no Allow', () => {
-    const r = rig();
-    r.hold({
-      ...BASH,
-      tool: 'Write',
-      input: { file_path: '/w/a', content: 'x'.repeat(9000) },
-      suggestions: [RULE],
-    });
-    const got = r.prompts.current(S1);
-    assert.ok(got?.kind === 'permission');
-    assert.equal(got.input.length, 8000);
-    assert.ok(got.more > 1000);
-    assert.equal(got.summary, '/w/a');
-    assert.equal(got.description, null);
-    assert.deepEqual(got.fields, []);
-    assert.deepEqual([got.allow, got.always], [false, []]);
   });
 
   test('a cut command or field offers only Deny and the terminal; the server refuses Allow', () => {
@@ -247,22 +171,6 @@ describe('the prompt a page gets', () => {
     }
   });
 
-  test('an AskUserQuestion: its questions and options', () => {
-    const r = rig();
-    r.hold(ASK);
-    const got = r.prompts.current(S1);
-    assert.ok(got?.kind === 'question');
-    assert.deepEqual(got.questions[0], {
-      question: 'Which colour?',
-      header: 'Colour',
-      multiSelect: false,
-      options: [
-        { label: 'Red', description: 'warm' },
-        { label: 'Blue', description: null },
-      ],
-    });
-  });
-
   test('ExitPlanMode and a question it cannot show are answered {} at once', () => {
     const r = rig();
     for (const input of [
@@ -271,7 +179,7 @@ describe('the prompt a page gets', () => {
     ]) {
       const got: HookReply[] = [];
       assert.equal(
-        r.prompts.receive(input, (body) => got.push(body)),
+        r.prompts.receive(req(input), (body) => got.push(body)),
         null,
       );
       assert.deepEqual(got, [{}]);
@@ -321,85 +229,12 @@ describe('the decisions Claude Code gets', () => {
     assert.equal(r.prompts.current(S1)?.id, id);
   });
 
-  test('allow always is offered only when every suggestion is described exactly', () => {
-    const unknown = [
-      {
-        type: 'replaceRules',
-        rules: [{ toolName: 'Bash' }],
-        behavior: 'allow',
-        destination: 'session',
-      },
-      {
-        type: 'removeRules',
-        rules: [{ toolName: 'Bash' }],
-        behavior: 'deny',
-        destination: 'session',
-      },
-      { type: 'removeDirectories', directories: ['/'], destination: 'session' },
-      { ...RULE, destination: 'cliArg' },
-      { ...RULE, behavior: 'sometimes' },
-      { ...RULE, rules: [{ toolName: 5 }] },
-      { ...RULE, rules: [] },
-      { type: 'setMode', mode: 'yolo', destination: 'session' },
-      { type: 'setMode', mode: 'toString', destination: 'session' },
-      { ...RULE, destination: 'constructor' },
-      { type: 'addDirectories', directories: [1], destination: 'session' },
-    ];
-    for (const suggestion of unknown) {
-      assert.equal(suggestionText(suggestion), null, JSON.stringify(suggestion));
-      const r = rig();
-      const id = r.hold({ ...BASH, suggestions: [RULE, suggestion] });
-      const got = r.prompts.current(S1);
-      assert.ok(got?.kind === 'permission');
-      assert.deepEqual(got.always, []);
-      assert.deepEqual(r.prompts.answer(S1, id, { kind: 'allow-always' }), {
-        ok: false,
-        error: ANSWER_REFUSALS.noRule,
-      });
-    }
-    assert.equal(
-      suggestionText({ type: 'addDirectories', directories: ['/w'], destination: 'session' }),
-      'always allow access to /w (this session)',
-    );
-    assert.equal(
-      suggestionText({ type: 'setMode', mode: 'acceptEdits', destination: 'session' }),
-      'switch to accept edits (this session)',
-    );
-    assert.equal(
-      suggestionText({ ...RULE, behavior: 'deny', rules: [{ toolName: 'Read' }] }),
-      'always deny Read (local settings)',
-    );
-  });
-
   test('deny interrupts', () => {
     const r = rig();
     const id = r.hold(BASH);
     r.prompts.answer(S1, id, { kind: 'deny' });
     assert.deepEqual(r.replies.get('r'), [
       allowed({ behavior: 'deny', message: 'The user denied this tool call', interrupt: true }),
-    ]);
-  });
-
-  test('answers: keyed by question text, several picks and an own answer joined, notes as annotations', () => {
-    const r = rig();
-    const id = r.hold(ASK);
-    const answered = r.prompts.answer(S1, id, {
-      kind: 'answers',
-      answers: [
-        { labels: ['Blue'], other: null, note: ' darker ' },
-        { labels: ['S', 'L'], other: ' XL ', note: null },
-      ],
-    });
-    assert.deepEqual(answered, { ok: true });
-    assert.deepEqual(r.replies.get('r'), [
-      allowed({
-        behavior: 'allow',
-        updatedInput: {
-          ...ASK.input,
-          answers: { 'Which colour?': 'Blue', 'Which sizes?': 'S, L, XL' },
-          annotations: { 'Which colour?': { notes: 'darker' } },
-        },
-      }),
     ]);
   });
 
