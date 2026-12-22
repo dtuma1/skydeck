@@ -12,7 +12,13 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { isAlive, isLiveFileTrusted, isSessionId, readLiveFiles } from '../../src/claude/live.ts';
+import {
+  isAlive,
+  isLiveFileTrusted,
+  isSessionId,
+  liveStatusOf,
+  readLiveFiles,
+} from '../../src/claude/live.ts';
 import type { LiveFile, ProcessKey } from '../../src/claude/live.ts';
 import type { Files } from '../../src/platform/types.ts';
 import {
@@ -547,4 +553,28 @@ test('isLiveFileTrusted does not look at the boot id', (t) => {
     processes: { 4242: { stat: statLine(4242, START), cmdline: ['claude'] } },
   });
   assert.equal(isLiveFileTrusted(liveFile(t, 'busy.json'), proc), true);
+});
+
+// --- liveStatusOf --------------------------------------------------------------------------------
+
+test('liveStatusOf: the trusted file of the session now; waiting wins; none is null', (t) => {
+  const { platform, places } = testPlatform(t);
+  const read = (sessionId: string, proc = running()) =>
+    liveStatusOf(platform.files, proc, places.claudeHome, sessionId);
+  assert.equal(read(S1), null);
+  putFixture(places.claudeHome, 'busy.json');
+  const busy = readLiveFiles(platform.files, places.claudeHome)[0];
+  assert.ok(busy);
+  assert.deepEqual(read(busy.sessionId), { status: 'busy' });
+  assert.equal(read(S2), null);
+  assert.equal(read(busy.sessionId, fakeProc({ bootId: BOOT_A, processes: {} })), null);
+  const both = fakeProc({
+    bootId: BOOT_A,
+    processes: {
+      4242: { stat: statLine(4242, START), cmdline: ['claude'] },
+      4243: { stat: statLine(4243, START), cmdline: ['claude'] },
+    },
+  });
+  putVariant(places.claudeHome, '4243.json', { status: 'waiting' });
+  assert.deepEqual(read(busy.sessionId, both), { status: 'waiting' });
 });

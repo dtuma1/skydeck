@@ -1,0 +1,19 @@
+ [1mClaude Code[22m v2.1.352
+ Model · Provider
+ /work/project
+
+[38;5;248m[48;5;236m❯ [38;5;231mmake a file[39m[49m
+  Creating a file
+  ⎿  $ touch a.txt
+[38;5;244m────────────────────────────────────────────────────────────────────────────────[39m
+ Bash command
+ Create a file
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ touch a.txt
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Do you want to proceed?
+ [38;5;153m❯[39m [38;5;248m1. [38;5;153mYes[39m
+   2. Yes, and always allow access to this folder
+   3. No
+
+ [38;5;248mtab to amend · esc to cancel[39m

@@ -86,6 +86,7 @@ import { NOTHING_TO_CARRY } from './carry-over-text.js';
 import { createCards } from './cards.js';
 import { createChat, loadChosen, saveChosen } from './chat.js';
 import { chatSessionOf, isBusy, toggleChosen } from './chat-text.js';
+import { createComposer } from './composer.js';
 import { createConnection, TEXTS } from './connection.js';
 import { createEditor } from './edit.js';
 import { createEndDialog } from './end-dialog.js';
@@ -441,6 +442,17 @@ const chat = createChat(dom.chat, {
     send({ t: 'chat-watch', chats });
   },
   openLink: (url) => viewDeps.openLink(url),
+});
+/**
+ * The composer under the chat (web/composer.js): a prompt typed into the session's terminal by
+ * `act send`. What is typed stays in the page's memory.
+ */
+const composer = createComposer(dom.chat, {
+  send: (term, text) => act({ kind: 'send', term, text }),
+  position: (session) => chat.position(session),
+  sent: (session, text, at, after) => chat.sent(session, text, at, after),
+  lost: ACTION_LOST,
+  escape: () => chat.focus(),
 });
 /**
  * The view's optional `fits(width, height)` (contract 2.9, task 28): the columns and rows a
@@ -1028,6 +1040,7 @@ const LIMITED = /** @type {Record<string, [string, string, number][]>} */ ({
     ['flags', 'the flags', TEXT_BYTES],
   ],
   'open-link': [['url', 'the link', PATH_BYTES]],
+  send: [['text', 'the message', NOTE_BYTES]],
   // Stage D (plan D 2.2, 2.4).
   label: [['text', 'the label', TEXT_BYTES]],
   group: [['text', 'the group', TEXT_BYTES]],
@@ -2979,6 +2992,7 @@ function render() {
   }
   markFocusZone();
   chat.show(chatView === 'chat' ? chatId : null, chatView === 'chat' && isBusy(paneRow));
+  composer.show(chatView === 'chat' ? chatId : null, pane);
   terminalView.show(pane.kind === 'terminal' ? pane.term : null);
   cards.hide();
   switch (pane.kind) {
@@ -3729,7 +3743,8 @@ function onKeyDown(event) {
     }
   }
   // While a dialog is shown the terminal sends nothing: its keys (Shift+Enter) are the field's.
-  if (cancels(event, modal() ? 'list' : zone, handled)) {
+  const typing = chord === null && composer.holdsKeyboard();
+  if (typing ? handled : cancels(event, modal() ? 'list' : zone, handled)) {
     event.preventDefault();
   }
   if (chord !== null) {

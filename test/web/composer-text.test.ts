@@ -1,0 +1,244 @@
+import assert from 'node:assert/strict';
+import { describe, test } from 'node:test';
+
+import type { ChatMessage } from '../../src/claude/chat-types.ts';
+import type { RowPayload, TerminalPayload } from '../../src/window/protocol.ts';
+import {
+  COMPOSER_TEXTS,
+  composerMode,
+  createDrafts,
+  isSendKey,
+  IDLE_GRACE_MS,
+  promptOf,
+  sendNote,
+  stillPending,
+} from '../../web/composer-text.js';
+import type { Pane } from '../../web/pane.js';
+
+const row = (more: Partial<RowPayload> = {}): RowPayload =>
+  ({ state: 'running', ...more }) as RowPayload;
+const term = (state: string): TerminalPayload => ({ id: '0123456789ab', state }) as TerminalPayload;
+describe('composerMode', () => {
+  test('a running terminal of the window takes a prompt', () => {
+    const pane: Pane = { kind: 'terminal', row: row(), term: term('running'), ended: false };
+    assert.deepEqual(composerMode(pane), {
+      enabled: true,
+      placeholder: COMPOSER_TEXTS.placeholder,
+      reason: null,
+      term: '0123456789ab',
+    });
+    assert.match(COMPOSER_TEXTS.placeholder, /queues while Claude works/);
+  });
+  test('an idle session (row state waiting, no dialog) takes it', () => {
+    const pane: Pane = {
+      kind: 'terminal',
+      row: row({ state: 'waiting' }),
+      term: term('running'),
+      ended: false,
+    };
+    assert.equal(composerMode(pane).enabled, true);
+  });
+  test('a busy session takes it too', () => {
+    const pane: Pane = {
+      kind: 'terminal',
+      row: row({ state: 'working' }),
+      term: term('running'),
+      ended: false,
+    };
+    assert.equal(composerMode(pane).enabled, true);
+  });
+  test('off with a reason: elsewhere, not running, ended, starting, waiting, no session', () => {
+    const cases: [Pane, string][] = [
+      [{ kind: 'elsewhere', row: row() }, COMPOSER_TEXTS.elsewhere],
+      [{ kind: 'resume', row: row() }, COMPOSER_TEXTS.notRunning],
+      [{ kind: 'terminal', row: row(), term: term('ended'), ended: true }, COMPOSER_TEXTS.ended],
+      [
+        { kind: 'terminal', row: row(), term: term('starting'), ended: false },
+        COMPOSER_TEXTS.notReady,
+      ],
+      [
+        {
+          kind: 'terminal',
+          row: row({
+            state: 'waiting',
+            attention: { reason: 'asks', detail: null, sinceNs: null },
+          }),
+          term: term('running'),
+          ended: false,
+        },
+        COMPOSER_TEXTS.waiting,
+      ],
+      [{ kind: 'none' }, COMPOSER_TEXTS.none],
+    ];
+    for (const [pane, reason] of cases) {
+      assert.deepEqual(composerMode(pane), {
+        enabled: false,
+        placeholder: reason,
+        reason,
+        term: null,
+      });
+    }
+  });
+});
+
+describe('isSendKey', () => {
+  const key = (more: Record<string, unknown> = {}) => ({
+    key: 'Enter',
+    shiftKey: false,
+    ctrlKey: false,
+    altKey: false,
+    metaKey: false,
+    isComposing: false,
+    keyCode: 13,
+    ...more,
+  });
+  test('Enter alone sends', () => {
+    assert.equal(isSendKey(key()), true);
+  });
+  test('Shift+Enter, other chords, an IME composition and other keys do not', () => {
+    assert.equal(isSendKey(key({ shiftKey: true })), false);
+    assert.equal(isSendKey(key({ ctrlKey: true })), false);
+    assert.equal(isSendKey(key({ altKey: true })), false);
+    assert.equal(isSendKey(key({ metaKey: true })), false);
+    assert.equal(isSendKey(key({ isComposing: true })), false);
+    assert.equal(isSendKey(key({ keyCode: 229 })), false);
+    assert.equal(isSendKey(key({ key: 'a' })), false);
+  });
+});
+
+describe('promptOf', () => {
+  test('line ends become LF and the ends are trimmed', () => {
+    assert.equal(promptOf('  a\r\nb\rc \n'), 'a\nb\nc');
+    assert.equal(promptOf(' \n\t '), '');
+    assert.equal(promptOf('a\x1b[201~b\x07\tc'), 'a[201~b\tc');
+  });
+});
+
+describe('createDrafts', () => {
+  test('keeps a text for each session and forgets an emptied one', () => {
+    const drafts = createDrafts();
+    drafts.set('a', 'one');
+    drafts.set('b', 'two');
+    assert.deepEqual([drafts.get('a'), drafts.get('b'), drafts.get('c')], ['one', 'two', '']);
+    drafts.set('a', '');
+    assert.equal(drafts.get('a'), '');
+  });
+});
+
+describe('stillPending', () => {
+  const EPOCH = 7;
+  const sent = {
+    id: 1,
+    text: 'fix it',
+    at: 100_000,
+    after: { epoch: EPOCH, version: 10 },
+    busy: false,
+  };
+  const msg = (text: string, v: number, ts: number | null = null): ChatMessage => ({
+    id: `${text}-${v}`,
+    v,
+    ts,
+    role: 'user',
+    text,
+  });
+  const chat = (...messages: ChatMessage[]) => ({ epoch: EPOCH, messages });
+  const NOW = 101_000;
+
+  test('stays until a user message with its text comes after the chat version of the send', () => {
+    assert.deepEqual(stillPending([sent], chat(), true, NOW), [{ ...sent, busy: true }]);
+    assert.deepEqual(stillPending([sent], chat(msg('other', 11)), true, NOW).length, 1);
+    assert.deepEqual(stillPending([sent], chat(msg('fix it', 11)), true, NOW), []);
+    assert.deepEqual(stillPending([sent], chat(msg('fix it\n', 11)), true, NOW), []);
+  });
+
+  test('a message of the same text from before the send is not it, whatever its time says', () => {
+    assert.equal(stillPending([sent], chat(msg('fix it', 10, NOW + 60_000)), true, NOW).length, 1);
+    assert.equal(stillPending([sent], chat(msg('fix it', 3, NOW)), true, NOW).length, 1);
+  });
+
+  test('clocks that drift either way do not matter: only the order does', () => {
+    for (const ts of [sent.at - 3_600_000, sent.at + 3_600_000, null]) {
+      assert.deepEqual(stillPending([sent], chat(msg('fix it', 11, ts)), true, NOW), []);
+    }
+  });
+
+  test('another epoch (the transcript was replaced) or no chat at the send: any message may be it', () => {
+    assert.deepEqual(
+      stillPending([sent], { epoch: 8, messages: [msg('fix it', 1)] }, true, NOW),
+      [],
+    );
+    const unloaded = { ...sent, after: null };
+    assert.deepEqual(stillPending([unloaded], chat(msg('fix it', 1)), true, NOW), []);
+  });
+
+  test('a message answers one send, the oldest', () => {
+    const twice = { ...sent, id: 2 };
+    assert.deepEqual(stillPending([sent, twice], chat(msg('fix it', 12)), false, NOW), [twice]);
+  });
+
+  test('stays while busy, also after a minute; goes once the session was busy and is idle', () => {
+    const late = NOW + 600_000;
+    const held = stillPending([sent], chat(), true, late);
+    assert.deepEqual(held, [{ ...sent, busy: true }]);
+    assert.deepEqual(stillPending(held, chat(), false, late), []);
+  });
+
+  test('never seen busy: stays idle for the grace, then goes', () => {
+    assert.deepEqual(stillPending([sent], chat(), false, sent.at + IDLE_GRACE_MS - 1), [sent]);
+    assert.deepEqual(stillPending([sent], chat(), false, sent.at + IDLE_GRACE_MS), []);
+  });
+
+  test('a slash command is answered by its command row, not by a user message', () => {
+    const slash = { ...sent, text: '/compact keep the plan' };
+    const command = {
+      id: 'c',
+      v: 11,
+      ts: null,
+      role: 'system',
+      kind: 'command',
+      text: '/compact keep the plan',
+    } as ChatMessage;
+    assert.deepEqual(stillPending([slash], chat(command), true, NOW), []);
+    assert.equal(
+      stillPending([slash], chat(msg('/compact keep the plan', 11)), true, NOW).length,
+      1,
+    );
+  });
+
+  test('a `!` command is answered by its user row `! <command>`', () => {
+    const bang = { ...sent, text: '!ls -l' };
+    assert.deepEqual(stillPending([bang], chat(msg('! ls -l', 11)), true, NOW), []);
+  });
+
+  test('an agent message with the same text is not an answer', () => {
+    const agent = { id: 'x', v: 11, ts: null, role: 'agent', text: 'fix it' } as ChatMessage;
+    assert.equal(stillPending([sent], chat(agent), true, NOW).length, 1);
+  });
+});
+
+describe('sendNote', () => {
+  const LOST = 'lost words';
+  test('none for a send that went', () => {
+    assert.equal(sendNote({ ok: true, error: null }, LOST), null);
+  });
+  test('typed: the server words as a sentence', () => {
+    assert.equal(
+      sendNote(
+        {
+          ok: false,
+          error: 'the text is in the terminal but was not sent: x; check it',
+          typed: true,
+        },
+        LOST,
+      ),
+      'The text is in the terminal but was not sent: x; check it.',
+    );
+  });
+  test('a lost connection: look at the terminal before sending again', () => {
+    assert.equal(sendNote({ ok: false, error: LOST }, LOST), COMPOSER_TEXTS.lost);
+    assert.match(COMPOSER_TEXTS.lost, /Check the terminal before you send again/);
+  });
+  test('a refusal: did not go, with its words', () => {
+    assert.equal(sendNote({ ok: false, error: 'no' }, LOST), 'The message did not go: no.');
+  });
+});

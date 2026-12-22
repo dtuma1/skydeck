@@ -29,6 +29,7 @@ import {
   toolState,
   watchList,
 } from './chat-text.js';
+import { IDLE_GRACE_MS, stillPending } from './composer-text.js';
 import { parseMarkdown } from './markdown.js';
 import { renderMarkdown } from './markdown-view.js';
 
@@ -202,7 +203,8 @@ export function createChat(root, deps) {
   const earlierButton = /** @type {HTMLButtonElement} */ (element('button', 'chat-earlier'));
   earlierButton.type = 'button';
   const list = element('div', 'chat-rows');
-  inner.append(status, earlierButton, list);
+  const pendingHost = element('div', 'chat-pending-rows');
+  inner.append(status, earlierButton, list, pendingHost);
   scroll.appendChild(inner);
   const jump = /** @type {HTMLButtonElement} */ (element('button', 'chat-jump'));
   jump.type = 'button';
@@ -230,6 +232,10 @@ export function createChat(root, deps) {
   const views = new Map();
   /** @type {Map<HTMLElement, ReturnType<typeof setTimeout>>} */
   const flashes = new Map();
+  /** The prompts sent from the composer that the transcript does not show yet, by session. @type {Map<string, import('./composer-text.js').Pending[]>} */
+  const pendingBy = new Map();
+  let nextPending = 0;
+  let expiry = /** @type {ReturnType<typeof setTimeout> | null} */ (null);
 
   const mainRows = createRows(list, signatureOf, build);
 
@@ -616,6 +622,7 @@ export function createChat(root, deps) {
     toolsButton.title = showTools ? CHAT_TEXTS.toolsTipOn : CHAT_TEXTS.toolsTipOff;
     toolsButton.setAttribute('aria-pressed', String(showTools));
     mainRows.update(cut.items);
+    drawPending(main ?? null);
     for (const agent of threads) {
       drawThread(agent);
     }
@@ -670,6 +677,41 @@ export function createChat(root, deps) {
           ? same
           : scroll;
     target.focus({ preventScroll: true });
+  }
+
+  /**
+   * The sends the transcript does not show yet, as faded user bubbles after the messages.
+   * @param {{ epoch: number | null, messages: readonly ChatMessage[] } | null} main the main
+   *   feed; null before it came: only then can a message answer a send
+   */
+  function drawPending(main) {
+    if (expiry !== null) {
+      clearTimeout(expiry);
+      expiry = null;
+    }
+    const now = Date.now();
+    const held = session === null ? [] : (pendingBy.get(session) ?? []);
+    const left = stillPending(held, main, busy, now);
+    if (session !== null) {
+      if (left.length === 0) {
+        pendingBy.delete(session);
+      } else {
+        pendingBy.set(session, left);
+      }
+    }
+    pendingHost.replaceChildren(
+      ...left.map((sent) => {
+        const row = element('div', 'chat-row chat-user chat-pending');
+        const bubble = element('div', 'chat-bubble-user');
+        bubble.appendChild(element('div', 'chat-text', sent.text));
+        row.appendChild(bubble);
+        return row;
+      }),
+    );
+    const idle = left.find((sent) => !sent.busy);
+    if (!busy && idle !== undefined) {
+      expiry = setTimeout(() => draw(true), Math.max(0, idle.at + IDLE_GRACE_MS - now) + 50);
+    }
   }
 
   /** @param {string} agent */
@@ -841,6 +883,33 @@ export function createChat(root, deps) {
         busy = working;
         draw(false);
       }
+    },
+    /**
+     * A prompt the server took from the composer: it shows after the messages until the transcript
+     * has it after the chat's version at the send, or the session is idle again without it.
+     * @param {string} id the session it was sent to
+     * @param {string} text
+     * @param {number} at epoch milliseconds
+     * @param {{ epoch: number | null, version: number } | null} after `position` at the send
+     */
+    sent(id, text, at, after) {
+      const sent = { id: ++nextPending, text, at, after, busy: false };
+      pendingBy.set(id, [...(pendingBy.get(id) ?? []), sent]);
+      if (id === session) {
+        stuck = true;
+        draw();
+      }
+    },
+    /**
+     * Where the main chat of the session `id` stands: its epoch and version; null before it came.
+     * @param {string} id
+     * @returns {{ epoch: number | null, version: number } | null}
+     */
+    position(id) {
+      const feed = feeds.get(chatKey(id, null));
+      return feed === undefined || feed.epoch === null
+        ? null
+        : { epoch: feed.epoch, version: feed.version };
     },
     /** @returns {string | null} */
     shown() {

@@ -18,6 +18,7 @@
 import { join } from 'node:path';
 
 import pkg from '../../package.json' with { type: 'json' };
+import { liveStatusOf } from '../claude/live.ts';
 import { procStartFromStat } from '../claude/procstat.ts';
 import { SkydeckError } from '../platform/errors.ts';
 import { isoFromNs } from '../platform/time.ts';
@@ -80,6 +81,7 @@ import {
 import type { RuntimeFiles, ServerJson } from './runtime.ts';
 import { createSeen } from './seen.ts';
 import { createSettings } from './settings.ts';
+import { createSends } from './send.ts';
 import { createShells, ENDED_AT_ONCE_MS } from './shells.ts';
 import type { Seen } from './seen.ts';
 import { selectedPayload } from './selected.ts';
@@ -839,6 +841,13 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       if (after === 'refresh') fill.refreshed();
       else if (after === 'parked' || !parkedSyncing) fill.run();
     };
+    const sends = createSends({
+      hub: created,
+      clock,
+      live: (sessionId) =>
+        liveStatusOf(deck.platform.files, deck.platform.proc, deck.places.claudeHome, sessionId),
+      log,
+    });
     const acting = createActions({
       deck,
       hub: created,
@@ -872,6 +881,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         attending.attention.clearUnread(sessionId);
       },
       shells,
+      sends,
     });
     // Plan C7, S2 8.2.6: what a terminal the server opens for a command or a restore starts at —
     // the area the page that had focus last reported, read when the terminal is opened.

@@ -1602,6 +1602,31 @@ describe("parsePageMessage: issue #234's act env-hint-seen (S2 5.2)", () => {
   });
 });
 
+describe("parsePageMessage: the composer's act send (S2 12.6)", () => {
+  const message: PageMessage = { t: 'act', id: 7, kind: 'send', term: TERM, text: 'fix the test' };
+  test('act send → ok and equal, a multi-line text too', () => {
+    assert.deepEqual(parsePageMessage(JSON.stringify(message)), { ok: true, value: message });
+    const lines = { ...message, text: 'a\nb\n\tc' };
+    assert.deepEqual(parsePageMessage(JSON.stringify(lines)), { ok: true, value: lines });
+  });
+  test('act send holds its text to 64 KiB of UTF-8, not 1,024 bytes', () => {
+    const edge = { ...message, text: 'a'.repeat(64 * 1024) };
+    assert.deepEqual(parsePageMessage(JSON.stringify(edge)), { ok: true, value: edge });
+    refused(page({ ...message, text: 'a'.repeat(64 * 1024 + 1) }));
+    refused(page({ ...message, text: 'é'.repeat(32 * 1024 + 1) }));
+    refused(page({ ...message, text: '\ud800' }));
+  });
+  test('act send needs a terminal id and a text, and takes no other field', () => {
+    refused(page({ ...message, term: 'nope' }));
+    refused(page({ ...message, text: 5 }));
+    refused(page({ t: 'act', id: 7, kind: 'send', term: TERM }));
+    refused(page({ t: 'act', id: 7, kind: 'send', text: 'x' }));
+    refused(page({ ...message, sessionId: S1 }));
+    refused(page({ ...message, [MARKER]: 1 }));
+    refused(page({ t: 'act', kind: 'send', term: TERM, text: 'x' }));
+  });
+});
+
 describe("parsePageMessage: F38's acts (S2 16.5)", () => {
   for (const kind of ['update-check', 'update-look', 'update-seen'] as const) {
     const message: PageMessage = { t: 'act', id: 7, kind };

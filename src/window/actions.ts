@@ -61,6 +61,7 @@ import type { ActionHandler, PageInfo, SlotHold, TerminalHub } from './hub.ts';
 import { createLaunches } from './launches.ts';
 import type { Launched } from './launches.ts';
 import type { PrFetches } from './pr-fetches.ts';
+import type { Sends } from './send.ts';
 import type { Shells } from './shells.ts';
 import type { TicketFetches } from './ticket-fetches.ts';
 import { parsePageMessage } from './protocol.ts';
@@ -134,6 +135,9 @@ export interface ActionDeps {
   /** Issue #199 (S2 7.10): `act shell`, a shell under the session terminal the act names
    *  (shells.ts, one per server). Absent: the kind answers "skydeck cannot do that action". */
   shells?: Pick<Shells, 'open'>;
+  /** Fork plan unit 3 (S2 12.6): `act send`, a prompt typed into a session's terminal (send.ts,
+   *  one per server). Absent: the kind answers "skydeck cannot do that action". */
+  sends?: Pick<Sends, 'send'>;
 }
 
 /** A result without its `t` and `id`, which `act` adds. */
@@ -586,6 +590,14 @@ export function createActions(deps: ActionDeps): ActionHandler {
         }
         return restarted(await restarts.restart(action.term, action.sessionId, flags));
       }
+      case 'send': {
+        if (deps.sends === undefined) return refusal(NOT_AN_ACTION);
+        const sent = await deps.sends.send(action.term, action.text);
+        if (sent.ok) return DONE;
+        return sent.kind === 'typed'
+          ? { ...refusal(sent.error), typed: true }
+          : refusal(sent.error);
+      }
       case 'settings':
         return deps.settings === undefined
           ? refusal(NOT_AN_ACTION)
@@ -704,7 +716,10 @@ export function createActions(deps: ActionDeps): ActionHandler {
 
   return {
     async act(page, given) {
-      const { ok, lines, error, sessionId, ended, settings, update } = await answer(page, given);
+      const { ok, lines, error, sessionId, ended, settings, update, typed } = await answer(
+        page,
+        given,
+      );
       // Every text of a result passes the sanitiser step 1 prints with (ruled, review 2 of task
       // 32): whatever a message quotes, no escape sequence or line break reaches the page.
       return {
@@ -719,6 +734,7 @@ export function createActions(deps: ActionDeps): ActionHandler {
         ...(settings === undefined ? {} : { settings }),
         // F38: its texts are sanitised by the checker (src/update/record.ts).
         ...(update === undefined ? {} : { update }),
+        ...(typed === undefined ? {} : { typed }),
       };
     },
   };

@@ -363,7 +363,7 @@
 .chat-jump {
   position: absolute;
   right: 20px;
-  bottom: 14px;
+  bottom: calc(14px + var(--composer-height, 0px));
   padding: 4px 12px;
   border: 1px solid var(--line2);
   border-radius: 16px;
@@ -379,4 +379,57 @@
 .chat-jump:hover,
 .chat-jump:focus-visible {
   border-color: var(--accent);
+}
+
+.chat-pending {
+  opacity: 0.6;
+}
+
+.composer {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+  padding: 8px 24px 12px;
+}
+.composer[hidden],
+.composer-note[hidden] {
+  display: none;
+}
+.composer-note {
+  margin-bottom: 4px;
+  color: var(--dim);
+  font-size: 12px;
+}
+.composer-note[data-kind='error'] {
+  color: var(--crash);
+}
+.composer-input {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.4em;
+  max-height: 40vh;
+  padding: 8px 12px;
+  border: 1px solid var(--line2);
+  border-radius: 10px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  resize: none;
+  field-sizing: content;
+}
+.composer-input:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--selline);
+}
+.composer-input:disabled {
+  background: var(--panel2);
+  color: var(--dim);
+  cursor: not-allowed;
+}
+.composer-input::placeholder {
+  color: var(--faint);
 }

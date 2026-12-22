@@ -176,3 +176,29 @@ export function isAlive(p: ProcessKey, proc: Proc, currentBootId: string | null)
 export function isLiveFileTrusted(f: LiveFile, proc: Proc): boolean {
   return f.procStart !== null && startOf(f.pid, proc) === f.procStart;
 }
+
+/**
+ * A session's live status now, read from its trusted live files (fork plan unit 3): `waiting` when
+ * one of them waits, else the first one's status; null when the session has no trusted file (it
+ * ended, or a `/clear` gave its process another session). A file whose trust cannot be judged is
+ * not trusted.
+ */
+export function liveStatusOf(
+  files: Files,
+  proc: Proc,
+  claudeHome: string,
+  sessionId: string,
+): { status: string | null } | null {
+  const statuses = readLiveFiles(files, claudeHome)
+    .filter((file) => {
+      if (file.sessionId !== sessionId) return false;
+      try {
+        return isLiveFileTrusted(file, proc);
+      } catch {
+        return false;
+      }
+    })
+    .map((file) => file.status);
+  if (statuses.length === 0) return null;
+  return { status: statuses.includes('waiting') ? 'waiting' : (statuses[0] ?? null) };
+}
