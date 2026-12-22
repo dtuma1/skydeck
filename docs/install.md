@@ -1094,7 +1094,7 @@ effect.
   shows once it has a first message, and `a` in the list shows it before. skydeck does not stop a
   copy: it runs in Claude Code's background as before.
 - **A new session**: Ctrl+Shift+N (in a browser tab the browser keeps Ctrl+Shift+N for itself:
-  use the `+ New` button there; or `> new` in the quick switcher, Ctrl+Shift+P), with its directory
+  use the `+ New` button there; or `new` in the quick switcher, Ctrl+Shift+P), with its directory
   (the one `New sessions start in` names in Settings, when it is set; else the selected session's),
   label, group and `claude` flags. Flags you use often can be favourites: the ★ at the end of the
   flags field saves what you typed there, and each favourite is a chip under the field — a click
@@ -2268,7 +2268,10 @@ listed after Not now on the restore banner, until WSL restarts.` (`> settings`, 
 are the switcher's other three commands; `> new` opens the New session form, as Ctrl+Shift+N
 does.) Every other text lists
 sessions only (` >restore`, with a space first, looks for the word `>restore`), so the offer is
-never one Enter away.
+never one Enter away. One text more offers New without `>`: `new` (or `new s`, up to `new
+session`, any case) puts `New: start a new session in a project directory` first, highlighted, and
+the sessions that match `new` under it; Enter or a click opens the New session form, ↓ goes to the
+sessions.
 
 #### A selected session the list does not show (stage E)
 

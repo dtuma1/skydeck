@@ -6,6 +6,7 @@ import { foundIn, searchWords, searchable } from '../../../../src/window/view/se
 import {
   MAX_ITEMS,
   newCommand,
+  newWords,
   restoreOffer,
   switcherPayload,
   tourCommand,
@@ -890,8 +891,42 @@ test('`>` and a start of `new` (at least one letter, any case, spaces trimmed) o
     );
     assert.equal(newCommand(text), true, JSON.stringify(text));
   }
-  for (const text of ['>', '> ', '>t', '>s', '>r', '> news', '>nx', 'new', ' >new', 'n', '']) {
+  for (const text of ['>', '> ', '>t', '>s', '>r', '> news', '>nx', ' >new', 'n', '']) {
     assert.equal(switcherPayload(text, candidates, []).new, false, JSON.stringify(text));
     assert.equal(newCommand(text), false, JSON.stringify(text));
+  }
+});
+
+test('a start of `new session` without `>` (at least three characters, any case, spaces trimmed) offers the new form and lists the sessions it matches; nothing else does', () => {
+  const candidates = [
+    candidate({ id: 'a', title: 'new session drill' }),
+    candidate({ id: 'b', title: 'renew' }),
+    candidate({ id: 'c', title: 'other' }),
+  ];
+  for (const [text, ids] of [
+    ['new', ['a', 'b']],
+    ['New', ['a', 'b']],
+    [' new ', ['a', 'b']],
+    ['new s', ['a']],
+    ['new session', ['a']],
+  ] as const) {
+    const payload = switcherPayload(text, candidates, []);
+    assert.deepEqual(
+      [payload.command, payload.new, payload.tour, payload.settings, payload.restore],
+      [false, true, false, false, null],
+      JSON.stringify(text),
+    );
+    assert.deepEqual(
+      payload.items.map((item) => item.row.id),
+      ids,
+      JSON.stringify(text),
+    );
+    assert.equal(newWords(text), true, JSON.stringify(text));
+  }
+  for (const text of ['ne', 'news', 'newx', 'new sessions', 'renew', '>new', 'settings', 'tour']) {
+    assert.equal(newWords(text), false, JSON.stringify(text));
+    if (!text.startsWith('>')) {
+      assert.equal(switcherPayload(text, candidates, []).new, false, JSON.stringify(text));
+    }
   }
 });
