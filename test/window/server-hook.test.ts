@@ -4,7 +4,8 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
-import { S1 } from '../helpers/platform.ts';
+import { within } from '../helpers/keeper.ts';
+import { S1, S2 } from '../helpers/platform.ts';
 import { readRecords, waitForRecord } from '../helpers/standin.ts';
 import type { StandinRecord } from '../helpers/standin.ts';
 import { connectTestPage, hooked, serverSandbox, WAIT_MS } from '../helpers/window.ts';
@@ -155,5 +156,84 @@ test(
       readRecords(d.record).every((record) => !JSON.stringify(record).includes(token)),
       'no command line holds the token',
     );
+  },
+);
+
+test(
+  'a held request is answered {} once the page that showed its chat closes, and once its own terminal ends',
+  { timeout: 90_000 },
+  async (t) => {
+    const d = serverSandbox(t);
+    d.resumable(S1);
+    d.resumable(S2);
+    const started = await d.start();
+    const page = await connectTestPage(t, d, started.server);
+    await page.next('list', 'the first list');
+    const terms = new Map<string, string>();
+    for (const session of [S1, S2]) {
+      const resumed = await page.act({ kind: 'resume', sessionId: session, cols: 80, rows: 24 });
+      assert.equal(resumed.ok, true, JSON.stringify(resumed));
+      const running = await page.list(
+        (list) =>
+          list.terminals.some((one) => one.sessionId === session && one.state === 'running'),
+        'the terminal runs',
+        WAIT_MS,
+      );
+      const term = running.terminals.find((one) => one.sessionId === session)!.id;
+      terms.set(session, term);
+      page.send({ t: 'input', term, data: '/waiting\r' });
+    }
+
+    const token = readFileSync(d.deck.places.hookToken, 'utf8').trim();
+    const late = await connectTestPage(t, d, started.server);
+    const held = async (
+      session: string,
+    ): Promise<{ id: string; reply: Promise<{ status: number; body: string }> }> => {
+      const reply = hookPost(started.server.port, token, {
+        session_id: session,
+        hook_event_name: 'PermissionRequest',
+        tool_name: 'Bash',
+        tool_input: { command: 'ls -a' },
+        permission_suggestions: [],
+      });
+      for (;;) {
+        const shown = await late.next('prompt', 'the prompt is held', WAIT_MS);
+        if (shown.session === session && shown.prompt !== null)
+          return { id: shown.prompt.id, reply };
+      }
+    };
+    const watch = async (watcher: typeof page, sessions: string[]): Promise<void> => {
+      watcher.send({
+        t: 'chat-watch',
+        chats: sessions.map((session) => ({ session, agent: null })),
+      });
+      await watcher.next('chat', 'the chat is watched', WAIT_MS);
+    };
+
+    await watch(page, [S1]);
+    const first = await held(S1);
+    await page.close();
+    const closed = await within(first.reply, 'the reply after the page closed', 8000);
+    assert.deepEqual([closed.status, JSON.parse(closed.body)], [200, {}]);
+
+    await watch(late, [S1, S2]);
+    const other = await held(S2);
+    const second = await held(S1);
+    late.send({ t: 'input', term: terms.get(S1)!, data: '/exit\r' });
+    const ended = await within(second.reply, 'the reply after the terminal ended', 8000);
+    assert.deepEqual([ended.status, JSON.parse(ended.body)], [200, {}]);
+
+    const kept = await late.act({
+      kind: 'answer',
+      session: S2,
+      prompt: other.id,
+      decision: { kind: 'deny' },
+    });
+    assert.equal(
+      kept.ok,
+      true,
+      `the other session's request is still held: ${JSON.stringify(kept)}`,
+    );
+    assert.equal(JSON.parse((await other.reply).body).hookSpecificOutput.decision.behavior, 'deny');
   },
 );
