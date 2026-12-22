@@ -1040,6 +1040,38 @@ test('the right side', async (t) => {
   );
 
   await t.test(
+    "the new form: the list's newDir (the setting) is the Directory field's text over the selected session's and the most recent one, by Ctrl+Shift+N and by + New; another can still be typed",
+    async (t) => {
+      const s = await scripted(t, chromium);
+      s.answer.act = () => null;
+      s.serve(
+        listWith([[{ id: S1, terminal: null, slot: null }], []], {
+          rows: { [S1]: { dir: '/home/u/one' } },
+          list: { dirs: ['/home/u/one', '/srv/three'], newDir: '/srv/default' },
+        }),
+      );
+      await clickRow(s.page, S1);
+      await s.page.keyboard.press('Control+Shift+N');
+      await s.page.waitForSelector('#right-zone[data-pane="new"]', { state: 'attached' });
+      assert.equal(await s.page.inputValue('#cards input[name="directory"]'), '/srv/default');
+      await s.page.keyboard.press('Escape');
+      await s.page.waitForSelector('#right-zone[data-pane="new"]', { state: 'detached' });
+
+      await s.page.locator('#new-button').click();
+      await s.page.waitForSelector('#right-zone[data-pane="new"]', { state: 'attached' });
+      assert.equal(await s.page.inputValue('#cards input[name="directory"]'), '/srv/default');
+      await s.page.fill('#cards input[name="directory"]', '/srv/three');
+      await s.page.keyboard.press('Enter');
+      const deadline = performance.now() + PAGE_WAIT_MS;
+      while (!s.sent.some((message) => message['t'] === 'act')) {
+        assert.ok(performance.now() < deadline, 'act new is sent');
+        await sleep(20);
+      }
+      assert.equal(s.sent.find((message) => message['t'] === 'act')?.['dir'], '/srv/three');
+    },
+  );
+
+  await t.test(
     'the new form: a second Enter while a start is pending sends nothing; a lost connection ends the wait and Start works again',
     async (t) => {
       const s = await scripted(t, chromium);

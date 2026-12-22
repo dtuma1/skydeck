@@ -132,6 +132,12 @@ export const SHORT = [
         on: 'on',
         off: 'off',
       },
+      {
+        key: 'window.newDir',
+        label: 'New sessions start in',
+        hint: 'An absolute path. Empty: the selected session’s.',
+        control: 'text',
+      },
     ],
   },
   {

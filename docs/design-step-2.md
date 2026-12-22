@@ -4661,8 +4661,11 @@ nothing; `ls` is unchanged.
   has the terminal's exit — the bar is drawn from the row, not from the terminal (stage A's plan,
   contract 2.9 `endedBar(row, exit)`; accepted by the plan owner, review 2 of plan task 29).
 - **New** (Ctrl+Shift+N, `+ New` or the switcher's `> new`, 12.7): a form with the directory (a list of the known project
-  directories, most recent first, defaulting to the selected session's — from stage E also one
-  the list does not show while a terminal of the window shows it (12.9) —, or a typed absolute path),
+  directories, most recent first, defaulting to `window.newDir` when it is set (16.4, `New sessions
+  start in` in Settings, 12.13: it always wins), else to the selected session's — from stage E also one
+  the list does not show while a terminal of the window shows it (12.9) —, else to the most recent
+  one, or a typed absolute path; a `window.newDir` that no longer exists is shown all the same, and
+  Start's refusal says so, as for a typed one),
   the label, the group and extra flags. A label or group left empty, or holding only white space,
   is none (ruled by the plan owner, review of plan task 32: `skydeck new --label ' '` is refused,
   a blank form field is not). A label that starts with a ticket key gives the group
@@ -5935,7 +5938,8 @@ screen's describe Advanced, which keeps F36's screen whole.
     the server, since after Update now the server is younger than its environment) and, from
     issue #236, `Tell sessions about skydeck doctor` (`window.sessionHint`: a switch, on `on`, off
     `off`; hint `One line of context when a session starts in the window.`, 7.4: when and how a
-    session is told).
+    session is told) and `New sessions start in` (`window.newDir`: a text, empty is null; hint `An
+    absolute path. Empty: the selected session’s.`, 12.6).
   - **Updates** (follow-up F38): `Check for updates` (`window.updateCheck`: a choice, `Off`,
     `Every 15 minutes`, `Every hour`, `Every day`, the server's order), then the group's extra
     block, the last check and `Check now` (the bullet Updates below).
@@ -6001,18 +6005,18 @@ screen's describe Advanced, which keeps F36's screen whole.
   of `Config` (a key without one does not compile, and a test holds the table against the defaults):
   its kind, its meaning, its control and when a change applies; the default is the configuration's
   own. Changed in the window, each in a control that fits it — a number field, a text field (an
-  empty one is null for `ticketUrl` and `wezterm.domain`), a choice of exactly the values the file
+  empty one is null for `ticketUrl`, `wezterm.domain` and `window.newDir`), a choice of exactly the values the file
   takes, from issue #184 a switch for a key that is `true` or `false` —, in Advanced with `Save`
   and `Default`: `terminal`, `wezterm.domain`, `groupPattern`,
   `firstRunDoneAfterDays`, `prRefreshMinutes`, `restoreBatch`, `restoreMinFreeMb`,
   `restoreStartTimeoutSeconds`, `ticketUrl`, `ticketRefreshMinutes`, `window.keepAlive`,
   `window.links`, `window.updateCheck`, `window.copyOnSelect`, `window.webAddresses`,
-  `window.envHint`, `window.sessionHint` (from F39
+  `window.envHint`, `window.sessionHint`, `window.newDir` (from F39
   `terminal`, `ticketUrl`, `window.keepAlive` and `window.links` are on the short screen instead,
   saved as they are picked, from F38 `window.updateCheck`, in its group Updates, from issue #184
   `window.copyOnSelect`, in The window, and `window.webAddresses`, in Links, from issue #234
-  `window.envHint`, in The window, from issue #236 `window.sessionHint`, in The window: Advanced
-  holds 14).
+  `window.envHint`, in The window, from issue #236 `window.sessionHint`, in The window, and
+  `window.newDir`, in The window: Advanced holds 14).
   Shown only, its value as text and `names a program: it is changed in the file only` (`names a
   folder`, `is the window's port`): `claudeHome`, `claudeCommand`, `ticketStatus`, `window.port`,
   `window.edge`, `window.profileDir`.
@@ -6028,7 +6032,8 @@ screen's describe Advanced, which keeps F36's screen whole.
   `window.webAddresses` (the next program a window terminal starts, 7.4; a running one keeps its
   environment), `window.envHint` (a check at once, 5.2: `off` takes a shown bar away from every
   page, `on` looks again), `window.sessionHint` (the next program a window terminal starts and the
-  next session's shell, 7.4; a running one keeps the value it got). After the
+  next session's shell, 7.4; a running one keeps the value it got), `window.newDir` (every page's
+  next list, and with it the next new form, 12.6). After the
   window restarts: `window.keepAlive` — the
   keep-alive is made from it at the server's start (6.1), and one that runs keeps running until the
   window restarts. Used elsewhere: `terminal` and `wezterm.domain` (read by `resume`, `new`,
@@ -6781,6 +6786,7 @@ New keys, all optional:
 | `window.webAddresses` | `"links"` | The owner's suggestion of 2026-11-25 on #216 (issue #219): a choice in Settings, links by default. How Claude Code shows a web address in the window's terminals (7.4): `"links"`, a program the window terminal starts gets `FORCE_HYPERLINK=1`, and Claude Code draws a URL in blue as an OSC 8 link and a Markdown link as its text alone; `"text"`, `FORCE_HYPERLINK` is left as the server's environment has it, and Claude Code prints them as plain text. A `FORCE_HYPERLINK` in the server's environment wins either way. Read at each program's start, so a change in the settings screen applies to the next session started; a running one keeps its environment (12.13). `"links"` or `"text"` only: `<file>: "window.webAddresses" must be "links" or "text"`. |
 | `window.envHint` | `"on"` | Issue #234. `"on"`: the window shows a bar when a startup file of the user's login shell was modified after the window's server took its environment, and says how to apply the change (5.2); `"off"`: no bar, and the window makes no check for it (`doctor`'s line, 16.3, does not follow the setting). Read at each check, and a change in the settings screen checks at once: `off` takes a shown bar away, `on` looks again (12.13). `"on"` or `"off"` only: `<file>: "window.envHint" must be "on" or "off"`. |
 | `window.sessionHint` | `"on"` | Issue #236. `"on"`: a program a window terminal starts and a session's shell get `SKYDECK_WINDOW=1`, so that the hook gives a session that starts there one constant line of context: its environment is a copy, and `skydeck doctor` says why a command fails only there (design.md 5.1); `"off"`: they get `SKYDECK_WINDOW=quiet`, and the hook says nothing (7.4). Read when a program or shell is started: one that runs keeps the value it got (12.13). The line reaches a session only through the `SessionStart` command `skydeck install` writes now. `"on"` or `"off"` only: `<file>: "window.sessionHint" must be "on" or "off"`. |
+| `window.newDir` | `null` | The directory the window's new form always starts with (12.6), over the selected session's and the most recent one; another can still be picked or typed there. `null`: none. Every list carries the value the server uses, so a change in the settings screen applies to the next form (12.13). A folder the page may change, unlike `claudeHome` and `window.profileDir`: the form already starts a session in any directory it is given, and skydeck reads nothing in it. `null` or an absolute path (`~/` is not expanded, as in the form): `<file>: "window.newDir" must be an absolute path or null`; the settings screen also refuses one that is not an existing directory, in the form's words (`the directory <dir> does not exist`), while a hand edit is taken as it is. |
 | `ticketUrl` | `null` | The details ruled by the lead. The address of a ticket, with `{key}` where its key goes (`"https://example.atlassian.net/browse/{key}"`): the group chip of the window's header opens it, and `skydeck show` prints it (12.5). `null`: no link. Accepted only with `{key}` exactly once, at most 2,048 characters, no white space, control character, `"` or backslash, and only when the URL parser, given two different keys in place of `{key}`, reads both as `http` or `https` without a user name or password (`skydeck show` would print it, and Edge's command line would carry it) and with the same host (a host the key went into would differ), and with no `%`, or `%` with one hex digit, right before `{key}` (a key would finish that escape): where the key stands among the address's parts is the parser's to decide, not the text's (`https:///{key}/x` and `https:{key}` are read with the key as the host, `https://{key}.example.net/` with it in the host, `https:///{key}@h/x` with it as the user name: all refused). Anything else is refused as every key of the file is: `<file>: "ticketUrl" must be null or an http or https address with {key} once, after its host`. |
 | `ticketStatus` | `[]` | Follow-up F19; the details ruled by the lead. The programs that read a ticket's status (12.5): a list of at most 8 rules, each exactly `{ "match": "<the start of an address>", "command": ["<program>", "<argument>", …] }`; the first rule whose `match` is the start of a ticket's address takes it, before GitHub's own reading of an issue's address. `match`: an `http` or `https` address, printable ASCII with no white space, at most 2,048 characters, with no user name or password, that starts with `<scheme>://<host>/` exactly as the URL parser writes them — scheme and host in lower case, a default port left out —, so that `https://tickets.example.com/` never takes `https://tickets.example.com.other.net/…` and a rule whose scheme or host could never match a stored address is refused instead of silently doing nothing (the rest of its path is not checked). `command`: 1 to 16 non-empty strings without control characters; `command[0]` is the program (a name on `PATH` or a path; a relative path is relative to the home directory), and in the other words every `{url}` becomes the address and every `{key}` the ticket's key (12.5; a rule whose command uses `{key}` is not run for an address that gives none); the program is run without a shell. No credential or token belongs in a rule: a program reads its secret from a file its owner keeps. Anything else is refused as every key of the file is, after `<file>: `: `"ticketStatus" must be a list of at most 8 rules`; `"ticketStatus[N]" must be an object with "match" and "command"`; `unknown key "ticketStatus[N].<key>"`; `"ticketStatus[N].match" must be the start of an http or https address, its scheme and host in lower case and followed by "/", at most 2,048 characters`; `"ticketStatus[N].command" must be a list of 1 to 16 non-empty strings without control characters`. Read at the server's start: after a change, `skydeck window --restart`. |
 | `ticketRefreshMinutes` | `10` | Follow-up F19. How long a ticket's status is left before the server reads it again (12.5, 10.1): a whole number of minutes from 1 to 1440, counted from the last attempt; a status whose category is `done` or `closed` is read again after 12 hours instead. Anything else is refused as every key of the file is: `<file>: "ticketRefreshMinutes" must be a whole number from 1 to 1440`. Read at the server's start; from follow-up F36 a change in the window's settings screen applies at once (12.13). |

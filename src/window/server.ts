@@ -1030,6 +1030,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         // Issue #184: the value the running server uses (AT ONCE: a change in the settings screen
         // is put into deck.config, and its `changed()` sends every page its next list).
         copyOnSelect: deck.config.window.copyOnSelect,
+        newDir: deck.config.window.newDir,
         terminals: message.terminals.map((term) => ({ ...term, ownsSize: false })),
         // Issue #199: the sessions' shells, never rows or terminals of the list.
         shells: created.shells().map((shell) => ({
