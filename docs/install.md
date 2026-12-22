@@ -1090,7 +1090,7 @@ effect.
   shows once it has a first message, and `a` in the list shows it before. skydeck does not stop a
   copy: it runs in Claude Code's background as before.
 - **A new session**: Ctrl+Shift+N (in a browser tab the browser keeps Ctrl+Shift+N for itself:
-  use the `+ New` button there), with its directory,
+  use the `+ New` button there; or `> new` in the quick switcher, Ctrl+Shift+P), with its directory,
   label, group and `claude` flags. Flags you use often can be favourites: the ★ at the end of the
   flags field saves what you typed there, and each favourite is a chip under the field — a click
   adds its flags to the field, a second click takes them out, and its × (on hover) removes it, with

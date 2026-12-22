@@ -4660,7 +4660,7 @@ nothing; `ls` is unchanged.
   while the window shows its ended terminal the bar has no Resume, and Close only once the page
   has the terminal's exit — the bar is drawn from the row, not from the terminal (stage A's plan,
   contract 2.9 `endedBar(row, exit)`; accepted by the plan owner, review 2 of plan task 29).
-- **New** (Ctrl+Shift+N or `+ New`): a form with the directory (a list of the known project
+- **New** (Ctrl+Shift+N, `+ New` or the switcher's `> new`, 12.7): a form with the directory (a list of the known project
   directories, most recent first, defaulting to the selected session's — from stage E also one
   the list does not show while a terminal of the window shows it (12.9) —, or a typed absolute path),
   the label, the group and extra flags. A label or group left empty, or holding only white space,
