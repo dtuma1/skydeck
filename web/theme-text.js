@@ -44,13 +44,13 @@ export function themeWord(theme) {
 /** The page's scheme: forced by the mode, else the system's.
  *  @typedef {'light' | 'dark'} Scheme */
 
-/** @typedef {'default' | 'iris' | 'fomalhaut' | 'pleiades'} Palette */
+/** @typedef {'default' | 'iris' | 'fomalhaut' | 'pleiades' | 'mistral-dark' | 'gruvbox-material-dark' | 'gruvbox-material-light'} Palette */
 
 /** Each scheme's themes, in the order the screen offers them, the default first.
  *  @type {Readonly<Record<Scheme, readonly Palette[]>>} */
 export const PALETTES = {
-  light: ['default', 'iris', 'fomalhaut'],
-  dark: ['default', 'iris', 'pleiades', 'fomalhaut'],
+  light: ['default', 'iris', 'fomalhaut', 'gruvbox-material-light'],
+  dark: ['default', 'iris', 'pleiades', 'fomalhaut', 'mistral-dark', 'gruvbox-material-dark'],
 };
 
 /** The key of each scheme's choice in the page's localStorage: the theme's name; absent for the
@@ -77,6 +77,9 @@ const PALETTE_WORDS = {
   iris: 'Iris',
   fomalhaut: 'Fomalhaut',
   pleiades: 'Pleiades',
+  'mistral-dark': 'Mistral Dark',
+  'gruvbox-material-dark': 'Gruvbox Material Dark',
+  'gruvbox-material-light': 'Gruvbox Material Light',
 };
 
 /**

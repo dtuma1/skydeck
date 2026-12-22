@@ -952,7 +952,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
             {
               label: 'Colour theme',
               labelled: true,
-              control: ['Default', 'Iris', 'Fomalhaut'],
+              control: ['Default', 'Iris', 'Fomalhaut', 'Gruvbox Material Light'],
               value: 'default',
               hint: ['Light and dark each keep their own.'],
               mark: [],

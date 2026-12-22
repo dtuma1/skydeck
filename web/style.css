@@ -95,6 +95,24 @@
   --term-bg: #faf7f1;
   --term-fg: #2f2a24;
 }
+:root[data-palette-light='gruvbox-material-light'] {
+  --bg: #f2e5bc;
+  --panel: #fcf4d0;
+  --panel2: #f6ecc2;
+  --line: #eee0b7;
+  --line2: #ddccab;
+  --edge: #f2e5bc;
+  --card-edge: #d5c4a1;
+  --text: #654735;
+  --dim: #6f6155;
+  --faint: #928374;
+  --sel: #e8eac6;
+  --selline: #66722b;
+  --accent: #66722b;
+  --kbd: #eee0b7;
+  --term-bg: #fbf1c7;
+  --term-fg: #654735;
+}
 /* The dark scheme: the system's while the page follows it, and forced dark (`<html
    data-theme="dark">`, Settings' Mode, follow-up F13 and F39) whatever the system says; forced
    light (`data-theme="light"`) keeps :root's. The two rules hold the same declarations in the same
@@ -290,6 +308,86 @@
   --kbd: #3a352f;
   --term-bg: #24211c;
   --term-fg: #cec5b6;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette-dark='mistral-dark']:not([data-theme='light']) {
+    --bg: #1d1d2a;
+    --panel: #2b2b3b;
+    --panel2: #333342;
+    --line: #383846;
+    --line2: #545460;
+    --edge: #333342;
+    --card-edge: #545460;
+    --text: #f5f4ef;
+    --dim: #b8b8b8;
+    --faint: #9e9ea0;
+    --sel: #363645;
+    --selline: #ff8204;
+    --accent: #ff8204;
+    --on-accent: #211000;
+    --kbd: #3a3a49;
+    --term-bg: #1d1d2a;
+    --term-fg: #f5f4ef;
+  }
+}
+:root[data-palette-dark='mistral-dark'][data-theme='dark'] {
+  --bg: #1d1d2a;
+  --panel: #2b2b3b;
+  --panel2: #333342;
+  --line: #383846;
+  --line2: #545460;
+  --edge: #333342;
+  --card-edge: #545460;
+  --text: #f5f4ef;
+  --dim: #b8b8b8;
+  --faint: #9e9ea0;
+  --sel: #363645;
+  --selline: #ff8204;
+  --accent: #ff8204;
+  --on-accent: #211000;
+  --kbd: #3a3a49;
+  --term-bg: #1d1d2a;
+  --term-fg: #f5f4ef;
+}
+@media (prefers-color-scheme: dark) {
+  :root[data-palette-dark='gruvbox-material-dark']:not([data-theme='light']) {
+    --bg: #1b1b1b;
+    --panel: #2d2b2a;
+    --panel2: #3a3735;
+    --line: #3c3836;
+    --line2: #5a524c;
+    --edge: #3c3836;
+    --card-edge: #5a524c;
+    --text: #d4be98;
+    --dim: #b0a08b;
+    --faint: #7c6f64;
+    --sel: #2f3a33;
+    --selline: #a9b665;
+    --accent: #a9b665;
+    --on-accent: #282828;
+    --kbd: #45403d;
+    --term-bg: #282828;
+    --term-fg: #d4be98;
+  }
+}
+:root[data-palette-dark='gruvbox-material-dark'][data-theme='dark'] {
+  --bg: #1b1b1b;
+  --panel: #2d2b2a;
+  --panel2: #3a3735;
+  --line: #3c3836;
+  --line2: #5a524c;
+  --edge: #3c3836;
+  --card-edge: #5a524c;
+  --text: #d4be98;
+  --dim: #b0a08b;
+  --faint: #7c6f64;
+  --sel: #2f3a33;
+  --selline: #a9b665;
+  --accent: #a9b665;
+  --on-accent: #282828;
+  --kbd: #45403d;
+  --term-bg: #282828;
+  --term-fg: #d4be98;
 }
 
 * {

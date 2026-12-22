@@ -1150,6 +1150,9 @@ test("the window's theme, in Settings' Appearance (follow-up F13, F39)", async (
       await showsPalette(page, 'light', 'fomalhaut', 'light, two picks');
       await keeps(page, 'fomalhaut', null, 'light, two picks');
       await nextPalette(page);
+      await showsPalette(page, 'light', 'gruvbox-material-light', 'light, three picks');
+      await keeps(page, 'gruvbox-material-light', null, 'light, three picks');
+      await nextPalette(page);
       await showsPalette(page, 'light', 'default', 'light, back to the default');
       await keeps(page, null, null, 'light, back to the default');
       await nextPalette(page); // Iris again, for the rest of the test
@@ -1166,15 +1169,21 @@ test("the window's theme, in Settings' Appearance (follow-up F13, F39)", async (
       await nextPalette(page);
       await showsPalette(page, 'dark', 'fomalhaut', 'dark, three picks');
       await keeps(page, 'iris', 'fomalhaut', 'dark, three picks');
+      await nextPalette(page);
+      await showsPalette(page, 'dark', 'mistral-dark', 'dark, four picks');
+      await keeps(page, 'iris', 'mistral-dark', 'dark, four picks');
+      await nextPalette(page);
+      await showsPalette(page, 'dark', 'gruvbox-material-dark', 'dark, five picks');
+      await keeps(page, 'iris', 'gruvbox-material-dark', 'dark, five picks');
 
       await nextMode(page); // Auto, under a light system
       await showsPalette(page, 'light', 'iris', 'Auto under a light system');
       await systemScheme(page, 'dark');
       await until(
-        async () => (await paletteState(page)).value === 'fomalhaut',
+        async () => (await paletteState(page)).value === 'gruvbox-material-dark',
         'it follows the system',
       );
-      await showsPalette(page, 'dark', 'fomalhaut', 'Auto under a dark system');
+      await showsPalette(page, 'dark', 'gruvbox-material-dark', 'Auto under a dark system');
       await nextPalette(page);
       await showsPalette(page, 'dark', 'default', 'dark, back to the default');
       await keeps(page, 'iris', null, 'the default is no attribute and no key');
@@ -1201,6 +1210,8 @@ test("the window's theme, in Settings' Appearance (follow-up F13, F39)", async (
         'light Fomalhaut leaves the dark scheme as it is',
       );
       await systemScheme(page, 'light');
+      await nextPalette(page); // light Gruvbox Material
+      const lightGruvbox = await computed(page);
       await nextPalette(page); // light default
       await nextPalette(page); // light Iris again
       await systemScheme(page, 'dark');
@@ -1211,11 +1222,15 @@ test("the window's theme, in Settings' Appearance (follow-up F13, F39)", async (
       const pleiades = await computed(page);
       await nextPalette(page); // dark Fomalhaut
       const darkFomalhaut = await computed(page);
+      await nextPalette(page); // Mistral Dark
+      const mistral = await computed(page);
+      await nextPalette(page); // dark Gruvbox Material
+      const darkGruvbox = await computed(page);
       await systemScheme(page, 'light');
       assert.deepEqual(
         await computed(page),
         lightIris,
-        'dark Fomalhaut leaves the light scheme as it is',
+        'dark Gruvbox Material leaves the light scheme as it is',
       );
       await systemScheme(page, 'dark');
 
@@ -1234,6 +1249,9 @@ test("the window's theme, in Settings' Appearance (follow-up F13, F39)", async (
         ['dark Iris', darkIris, dark],
         ['Pleiades', pleiades, dark],
         ['dark Fomalhaut', darkFomalhaut, dark],
+        ['light Gruvbox Material', lightGruvbox, light],
+        ['Mistral Dark', mistral, dark],
+        ['dark Gruvbox Material', darkGruvbox, dark],
       ] as const) {
         assert.deepEqual(Object.keys(values), Object.keys(scheme), `${what}: the same properties`);
         for (const name of own) {
@@ -1256,9 +1274,9 @@ test("the window's theme, in Settings' Appearance (follow-up F13, F39)", async (
       await nextMode(page); // Light, under a dark system
       assert.deepEqual(await computed(page), lightIris, 'forced light under a dark system');
       await nextMode(page); // Dark, under a dark system
-      assert.deepEqual(await computed(page), darkFomalhaut, 'forced dark under a dark system');
+      assert.deepEqual(await computed(page), darkGruvbox, 'forced dark under a dark system');
       await systemScheme(page, 'light');
-      assert.deepEqual(await computed(page), darkFomalhaut, 'forced dark under a light system');
+      assert.deepEqual(await computed(page), darkGruvbox, 'forced dark under a light system');
       await nextMode(page); // Auto, under a light system
       assert.deepEqual(await computed(page), lightIris, 'Auto under a light system');
       assert.deepEqual(problems, []);

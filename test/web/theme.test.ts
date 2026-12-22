@@ -78,6 +78,11 @@ const NO_THEME: unknown[] = [
   'FOMALHAUT',
   ' fomalhaut',
   'fomalhaut ',
+  'Mistral Dark',
+  'mistral',
+  'gruvbox-material',
+  'Gruvbox-Material-Dark',
+  'gruvbox-material-light ',
   'light',
   'dark',
 ];
@@ -90,10 +95,10 @@ describe('the colour themes and their words (web/theme-text.js)', () => {
     });
   });
 
-  test('the themes of each scheme, the default first: Iris and Fomalhaut in both, Pleiades in dark only', () => {
+  test('the themes of each scheme, the default first: Iris and Fomalhaut in both, Pleiades, Mistral Dark and Gruvbox Material Dark in dark only, Gruvbox Material Light in light only', () => {
     assert.deepEqual(PALETTES, {
-      light: ['default', 'iris', 'fomalhaut'],
-      dark: ['default', 'iris', 'pleiades', 'fomalhaut'],
+      light: ['default', 'iris', 'fomalhaut', 'gruvbox-material-light'],
+      dark: ['default', 'iris', 'pleiades', 'fomalhaut', 'mistral-dark', 'gruvbox-material-dark'],
     });
   });
 
@@ -104,6 +109,12 @@ describe('the colour themes and their words (web/theme-text.js)', () => {
     assert.equal(paletteOf('dark', 'fomalhaut'), 'fomalhaut');
     assert.equal(paletteOf('dark', 'pleiades'), 'pleiades');
     assert.equal(paletteOf('light', 'pleiades'), 'default', 'Pleiades has no light colours');
+    assert.equal(paletteOf('dark', 'mistral-dark'), 'mistral-dark');
+    assert.equal(paletteOf('light', 'mistral-dark'), 'default', 'Mistral Dark is dark only');
+    assert.equal(paletteOf('dark', 'gruvbox-material-dark'), 'gruvbox-material-dark');
+    assert.equal(paletteOf('light', 'gruvbox-material-dark'), 'default');
+    assert.equal(paletteOf('light', 'gruvbox-material-light'), 'gruvbox-material-light');
+    assert.equal(paletteOf('dark', 'gruvbox-material-light'), 'default');
     for (const scheme of ['light', 'dark'] as const) {
       for (const value of NO_THEME) {
         assert.equal(paletteOf(scheme, value), 'default', JSON.stringify(value) ?? String(value));
@@ -116,6 +127,9 @@ describe('the colour themes and their words (web/theme-text.js)', () => {
     assert.equal(paletteWord('iris'), 'Iris');
     assert.equal(paletteWord('fomalhaut'), 'Fomalhaut');
     assert.equal(paletteWord('pleiades'), 'Pleiades');
+    assert.equal(paletteWord('mistral-dark'), 'Mistral Dark');
+    assert.equal(paletteWord('gruvbox-material-dark'), 'Gruvbox Material Dark');
+    assert.equal(paletteWord('gruvbox-material-light'), 'Gruvbox Material Light');
   });
 });
 
@@ -520,5 +534,166 @@ describe('Fomalhaut’s colours (an original palette, in both schemes)', () => {
     const [block, twin] = darkFomalhaut('terminal-view.css');
     assert.deepEqual(block, values);
     assert.deepEqual(twin, values);
+  });
+});
+
+describe('the colours of Mistral Dark and Gruvbox Material (light and dark)', () => {
+  /** The declarations of a rule's body, name to value. */
+  const named = (body: string): Record<string, string> =>
+    Object.fromEntries(
+      declarations(body).map((one) => {
+        const [prop = '', value = ''] = one.split(/:\s*/);
+        return [prop.trim(), value.trim()];
+      }),
+    );
+  /** The declarations of a sheet's light rule of `palette`. */
+  const lightOf = (name: string, palette: string): Record<string, string> =>
+    named(themeLight(palette).exec(uncommented(name))?.[1] ?? '');
+  /** The declarations of a sheet's dark block of `palette` and of its twin (one each, else none). */
+  const darkOf = (name: string, palette: string): Record<string, string>[] => {
+    const css = uncommented(name);
+    return [themeDark(palette), themeDarkTwin(palette)].map((rule) =>
+      [...css.matchAll(rule)].length === 1 ? named([...css.matchAll(rule)][0]?.[1] ?? '') : {},
+    );
+  };
+
+  test('Mistral Dark, style.css: the block and its twin hold the same 17 values', () => {
+    const values = {
+      '--bg': '#1d1d2a',
+      '--panel': '#2b2b3b',
+      '--panel2': '#333342',
+      '--line': '#383846',
+      '--line2': '#545460',
+      '--edge': '#333342',
+      '--card-edge': '#545460',
+      '--text': '#f5f4ef',
+      '--dim': '#b8b8b8',
+      '--faint': '#9e9ea0',
+      '--sel': '#363645',
+      '--selline': '#ff8204',
+      '--accent': '#ff8204',
+      '--on-accent': '#211000',
+      '--kbd': '#3a3a49',
+      '--term-bg': '#1d1d2a',
+      '--term-fg': '#f5f4ef',
+    };
+    assert.deepEqual(darkOf('style.css', 'mistral-dark'), [values, values]);
+  });
+
+  test('Mistral Dark, terminal-view.css: the block and its twin hold the sixteen colours, the selection, the cursor and the overlay', () => {
+    const values = {
+      '--tv-black': '#3a3a49',
+      '--tv-red': '#ff6e35',
+      '--tv-green': '#44ba82',
+      '--tv-yellow': '#fec63a',
+      '--tv-blue': '#55b3fb',
+      '--tv-magenta': '#b98af0',
+      '--tv-cyan': '#4fc4cf',
+      '--tv-white': '#cac9c8',
+      '--tv-bright-black': '#9898a0',
+      '--tv-bright-red': '#ff9f79',
+      '--tv-bright-green': '#83d1ac',
+      '--tv-bright-yellow': '#ffd76e',
+      '--tv-bright-blue': '#8ccbfc',
+      '--tv-bright-magenta': '#d0b2f5',
+      '--tv-bright-cyan': '#8ad8de',
+      '--tv-bright-white': '#f5f4ef',
+      '--tv-selection': '#224864',
+      '--tv-cursor': '#ff8204',
+      '--tv-overlay': 'rgba(44, 44, 60, 0.94)',
+    };
+    assert.deepEqual(darkOf('terminal-view.css', 'mistral-dark'), [values, values]);
+  });
+
+  test('Gruvbox Material Dark, style.css: the block and its twin hold the same 17 values', () => {
+    const values = {
+      '--bg': '#1b1b1b',
+      '--panel': '#2d2b2a',
+      '--panel2': '#3a3735',
+      '--line': '#3c3836',
+      '--line2': '#5a524c',
+      '--edge': '#3c3836',
+      '--card-edge': '#5a524c',
+      '--text': '#d4be98',
+      '--dim': '#b0a08b',
+      '--faint': '#7c6f64',
+      '--sel': '#2f3a33',
+      '--selline': '#a9b665',
+      '--accent': '#a9b665',
+      '--on-accent': '#282828',
+      '--kbd': '#45403d',
+      '--term-bg': '#282828',
+      '--term-fg': '#d4be98',
+    };
+    assert.deepEqual(darkOf('style.css', 'gruvbox-material-dark'), [values, values]);
+  });
+
+  test('Gruvbox Material Dark, terminal-view.css: upstream terminal colours, grey1 and fg1 in bright black and bright white', () => {
+    const values = {
+      '--tv-black': '#5a524c',
+      '--tv-red': '#ea6962',
+      '--tv-green': '#a9b665',
+      '--tv-yellow': '#d8a657',
+      '--tv-blue': '#7daea3',
+      '--tv-magenta': '#d3869b',
+      '--tv-cyan': '#89b482',
+      '--tv-white': '#d4be98',
+      '--tv-bright-black': '#928374',
+      '--tv-bright-red': '#ea6962',
+      '--tv-bright-green': '#a9b665',
+      '--tv-bright-yellow': '#d8a657',
+      '--tv-bright-blue': '#7daea3',
+      '--tv-bright-magenta': '#d3869b',
+      '--tv-bright-cyan': '#89b482',
+      '--tv-bright-white': '#ddc7a1',
+      '--tv-selection': '#45403d',
+      '--tv-cursor': '#e78a4e',
+      '--tv-overlay': 'rgba(50, 48, 47, 0.94)',
+    };
+    assert.deepEqual(darkOf('terminal-view.css', 'gruvbox-material-dark'), [values, values]);
+  });
+
+  test('Gruvbox Material Light, style.css: the page’s values', () => {
+    assert.deepEqual(lightOf('style.css', 'gruvbox-material-light'), {
+      '--bg': '#f2e5bc',
+      '--panel': '#fcf4d0',
+      '--panel2': '#f6ecc2',
+      '--line': '#eee0b7',
+      '--line2': '#ddccab',
+      '--edge': '#f2e5bc',
+      '--card-edge': '#d5c4a1',
+      '--text': '#654735',
+      '--dim': '#6f6155',
+      '--faint': '#928374',
+      '--sel': '#e8eac6',
+      '--selline': '#66722b',
+      '--accent': '#66722b',
+      '--kbd': '#eee0b7',
+      '--term-bg': '#fbf1c7',
+      '--term-fg': '#654735',
+    });
+  });
+
+  test('Gruvbox Material Light, terminal-view.css: the sixteen colours, the selection and the cursor; no --tv-overlay (the light default stays)', () => {
+    assert.deepEqual(lightOf('terminal-view.css', 'gruvbox-material-light'), {
+      '--tv-black': '#654735',
+      '--tv-red': '#c14a4a',
+      '--tv-green': '#6c782e',
+      '--tv-yellow': '#b47109',
+      '--tv-blue': '#45707a',
+      '--tv-magenta': '#945e80',
+      '--tv-cyan': '#4c7a5d',
+      '--tv-white': '#7c6f64',
+      '--tv-bright-black': '#928374',
+      '--tv-bright-red': '#c14a4a',
+      '--tv-bright-green': '#6c782e',
+      '--tv-bright-yellow': '#b47109',
+      '--tv-bright-blue': '#45707a',
+      '--tv-bright-magenta': '#945e80',
+      '--tv-bright-cyan': '#4c7a5d',
+      '--tv-bright-white': '#a89984',
+      '--tv-selection': '#ddccab',
+      '--tv-cursor': '#c35e0a',
+    });
   });
 });
