@@ -1,5 +1,8 @@
 /** @import { PromptPayload, PromptQuestion, QuestionAnswer, ResultMessage } from '../src/window/protocol.ts' */
 
+/** How long the buttons that say yes wait after a new prompt shows. */
+export const SETTLE_MS = 500;
+
 export const ANSWER_TEXTS = {
   label: 'Claude asks',
   asks: 'Claude asks',

@@ -1,5 +1,6 @@
 import {
   ANSWER_TEXTS,
+  SETTLE_MS,
   agentLine,
   answerNote,
   answersOf,
@@ -55,6 +56,7 @@ function button(className, text) {
 export function createAnswerPanel(root, deps) {
   const host = /** @type {HTMLElement} */ (element('section', 'answer'));
   host.hidden = true;
+  host.tabIndex = -1;
   host.setAttribute('aria-label', ANSWER_TEXTS.label);
   root.appendChild(host);
 
@@ -67,6 +69,9 @@ export function createAnswerPanel(root, deps) {
   /** @type {HTMLButtonElement[]} */
   let actions = [];
   let status = /** @type {HTMLElement | null} */ (null);
+  let settling = false;
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let settleTimer = null;
 
   new ResizeObserver(() => {
     root.style.setProperty('--answer-height', host.hidden ? '0px' : `${host.offsetHeight}px`);
@@ -91,7 +96,12 @@ export function createAnswerPanel(root, deps) {
     host.setAttribute('aria-busy', String(now.sending));
     const ready = shown.kind !== 'question' || answersOf(shown.questions, draftOf(shown)) !== null;
     for (const action of actions) {
-      action.disabled = now.sending || now.answered || (action.dataset.submit === 'yes' && !ready);
+      const yes = action.dataset.yes === 'yes';
+      action.disabled =
+        now.sending ||
+        now.answered ||
+        (yes && settling) ||
+        (action.dataset.submit === 'yes' && !ready);
     }
   }
 
@@ -140,10 +150,12 @@ export function createAnswerPanel(root, deps) {
     }
     const row = element('div', 'answer-actions');
     const allow = button('answer-button answer-primary', ANSWER_TEXTS.allow);
+    allow.dataset.yes = 'yes';
     allow.addEventListener('click', () => void send(prompt, { kind: 'allow' }));
     row.appendChild(allow);
     if (prompt.always.length > 0) {
       const always = button('answer-button answer-always', ANSWER_TEXTS.always);
+      always.dataset.yes = 'yes';
       always.title = prompt.always.join('\n');
       always.setAttribute('aria-describedby', 'answer-rules');
       always.addEventListener('click', () => void send(prompt, { kind: 'allow-always' }));
@@ -250,6 +262,7 @@ export function createAnswerPanel(root, deps) {
     const row = element('div', 'answer-actions');
     const submit = button('answer-button answer-primary', ANSWER_TEXTS.submit);
     submit.dataset.submit = 'yes';
+    submit.dataset.yes = 'yes';
     submit.addEventListener('click', () => {
       const answers = answersOf(prompt.questions, draftOf(prompt));
       if (answers !== null) {
@@ -285,7 +298,8 @@ export function createAnswerPanel(root, deps) {
   return {
     /**
      * Shows the prompt `prompt` of the session `id` (null: none, hidden). The keyboard moves to
-     * the panel when a new prompt shows while the chat has it.
+     * the panel itself, never to a button, when a new prompt shows while the chat has it; the
+     * buttons that say yes wait SETTLE_MS after each new prompt.
      * @param {string | null} id
      * @param {PromptPayload | null} prompt
      */
@@ -298,6 +312,11 @@ export function createAnswerPanel(root, deps) {
       const hadKeyboard = root.contains(document.activeElement);
       shown = next;
       host.hidden = next === null;
+      if (settleTimer !== null) {
+        clearTimeout(settleTimer);
+        settleTimer = null;
+      }
+      settling = next !== null;
       if (next === null) {
         host.replaceChildren();
         actions = [];
@@ -305,9 +324,13 @@ export function createAnswerPanel(root, deps) {
         return;
       }
       build(next);
+      settleTimer = setTimeout(() => {
+        settleTimer = null;
+        settling = false;
+        paintState();
+      }, SETTLE_MS);
       if (hadKeyboard) {
-        const first = host.querySelector('input, button:not(:disabled)');
-        /** @type {HTMLElement | null} */ (first)?.focus();
+        host.focus();
       }
     },
     /**

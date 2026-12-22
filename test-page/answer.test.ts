@@ -232,7 +232,7 @@ test('the answer panel above the composer', async (t) => {
       await panel(l)
         .getByRole('textbox', { name: /Note to Claude.*Which colour/ })
         .fill('darker');
-      assert.equal(await submit.isDisabled(), false);
+      await until(async () => !(await submit.isDisabled()), 'Submit is on');
       await submit.click();
       assert.deepEqual((await nthAnswer(l, 1))['decision'], {
         kind: 'answers',
@@ -263,29 +263,87 @@ test('the answer panel above the composer', async (t) => {
     });
   });
 
-  await t.test('the panel takes the keyboard when it shows only if the chat had it', async (t) => {
-    const l = await world(t, chromium);
-    await showChat(l, S1);
-    await l.page.locator('#chat .chat-scroll').focus();
-    l.prompt(S1, BASH);
-    await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
-    await until(
-      async () => l.page.evaluate(() => document.activeElement?.closest('.answer') !== null),
-      'the panel has the keyboard',
-    );
-    await l.page.keyboard.press('Tab');
-    assert.equal(await l.page.evaluate(() => document.activeElement?.textContent), 'Allow always');
+  await t.test(
+    'the panel itself takes the keyboard, never a button, only if the chat had it',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showChat(l, S1);
+      await l.page.locator('#chat .chat-scroll').focus();
+      l.prompt(S1, BASH);
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+      await until(
+        async () => l.page.evaluate(() => document.activeElement?.classList.contains('answer')),
+        'the panel has the keyboard',
+      );
+      await l.page.keyboard.press('Tab');
+      assert.equal(
+        await l.page.evaluate(() => document.activeElement?.classList.contains('answer-code')),
+        true,
+      );
 
-    l.prompt(S1, null);
-    await until(async () => !(await panel(l).isVisible()), 'gone');
-    await l.page.locator('#list').focus();
-    l.prompt(S1, { ...BASH, id: '00000000000000c3' });
-    await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
-    assert.equal(
-      await l.page.evaluate(() => document.activeElement?.closest('.answer') ?? null),
-      null,
-    );
-  });
+      l.prompt(S1, null);
+      await until(async () => !(await panel(l).isVisible()), 'gone');
+      await l.page.locator('#list').focus();
+      l.prompt(S1, { ...BASH, id: '00000000000000c3' });
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+      assert.equal(
+        await l.page.evaluate(() => document.activeElement?.closest('.answer') ?? null),
+        null,
+      );
+    },
+  );
+
+  await t.test(
+    'Enter or Space held in the composer as a prompt shows answers nothing',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showChat(l, S1);
+      await l.page.locator('#chat .composer-input').focus();
+      await l.page.keyboard.down('Enter');
+      l.prompt(S1, BASH);
+      const until800 = performance.now() + 800;
+      while (performance.now() < until800) {
+        await l.page.keyboard.down('Enter');
+        await sleep(20);
+      }
+      await l.page.keyboard.up('Enter');
+      await l.page.keyboard.down(' ');
+      await l.page.keyboard.up(' ');
+      await l.page.keyboard.press('Enter');
+      await sleep(200);
+      assert.equal(await panel(l).isVisible(), true);
+      assert.deepEqual(answers(l), []);
+    },
+  );
+
+  await t.test(
+    'a click on a prompt that just replaced another does nothing; after a moment it works',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showChat(l, S1);
+      l.prompt(S1, BASH);
+      const allow = panel(l).getByRole('button', { name: 'Allow', exact: true });
+      await until(async () => !(await allow.isDisabled()), 'Allow is on');
+      const box = await allow.boundingBox();
+      assert.ok(box !== null);
+      const other = { ...BASH, id: '00000000000000c3', summary: 'rm x', input: 'rm x' };
+      l.prompt(S1, other);
+      await until(
+        async () => (await panel(l).locator('.answer-code').textContent()) === 'rm x',
+        'the new prompt shows',
+      );
+      await l.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      await sleep(100);
+      assert.deepEqual(answers(l), []);
+      await until(async () => !(await allow.isDisabled()), 'Allow is on again');
+      await l.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+      const sent = await nthAnswer(l, 1);
+      assert.deepEqual(
+        { prompt: sent['prompt'], decision: sent['decision'] },
+        { prompt: other.id, decision: { kind: 'allow' } },
+      );
+    },
+  );
 
   await t.test(
     'each session shows its own prompt; another session’s shows nothing here',

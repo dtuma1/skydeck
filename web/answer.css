@@ -63,6 +63,7 @@
   white-space: pre-wrap;
   word-break: break-word;
 }
+.answer:focus-visible,
 .answer-code:focus-visible,
 .answer-button:focus-visible,
 .answer-other:focus-visible,
