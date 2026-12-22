@@ -1010,6 +1010,9 @@ test('#166: the dialog "Restart" for a session that runs in a terminal of the wi
         ['dark iris', 'dark', { paletteDark: 'iris' }],
         ['dark pleiades', 'dark', { paletteDark: 'pleiades' }],
         ['dark fomalhaut', 'dark', { paletteDark: 'fomalhaut' }],
+        ['light gruvbox-material-light', 'light', { paletteLight: 'gruvbox-material-light' }],
+        ['dark mistral-dark', 'dark', { paletteDark: 'mistral-dark' }],
+        ['dark gruvbox-material-dark', 'dark', { paletteDark: 'gruvbox-material-dark' }],
       ];
       const seen = new Set<string>();
       for (const [name, theme, palette] of schemes) {

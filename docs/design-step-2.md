@@ -3661,8 +3661,13 @@ scheme has themes of its own, as Windows Terminal's light and dark colour scheme
 skydeck's colours, as above — and Iris in both, after Windows Terminal's T3 Iris Light and Dark (the
 light one's lavender stronger); Pleiades in dark only, after VS Code's Andromeda theme (Eliver Lara,
 MIT); Fomalhaut in both, an original palette, calm autumn hues: a sage accent on stone and linen
-in light, on warm charcoal in dark. Appearance's `Colour theme`, under `Mode`, shows the theme of the scheme the page shows now
-and offers that scheme's themes (`Default`, `Iris`, in dark `Pleiades`, and `Fomalhaut`); a pick applies it and
+in light, on warm charcoal in dark; Mistral Dark in dark only, after Mistral's dark colours, an
+orange accent on deep indigo; Gruvbox Material in both, as `Gruvbox Material Light` and `Gruvbox
+Material Dark`, after sainnhe's gruvbox-material (MIT; its `material` foreground, `medium`
+background, its terminal colours), with a few text roles moved just enough for the contrasts below
+(`--dim`, `--sel`, `--line`, `--panel` and `--panel2`, and in light an accent a shade darker). Appearance's `Colour theme`, under `Mode`, shows the theme of the scheme the page shows now
+and offers that scheme's themes (`Default`, `Iris`, in dark `Pleiades`, `Fomalhaut`, in dark `Mistral Dark` and `Gruvbox Material
+Dark`, in light `Gruvbox Material Light`); a pick applies it and
 leaves the other scheme's as it is (its hint: `Light and dark each keep their own.`); it follows
 the scheme shown when `Mode` or the system changes it. A theme changes the page's neutral
 colours — the backgrounds, lines, text, the selection, the accent and the text on it (`--on-accent`)
