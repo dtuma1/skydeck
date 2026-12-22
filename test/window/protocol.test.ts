@@ -1627,6 +1627,57 @@ describe("parsePageMessage: the composer's act send (S2 12.6)", () => {
   });
 });
 
+describe("parsePageMessage: the answer panel's act answer (S2 8.2.10)", () => {
+  const base = { t: 'act', id: 7, kind: 'answer', session: S1, prompt: '0123456789abcdef' };
+  const decisions = [
+    { kind: 'allow' },
+    { kind: 'allow-always' },
+    { kind: 'deny' },
+    {
+      kind: 'answers',
+      answers: [
+        { labels: ['Red'], other: null, note: null },
+        { labels: [], other: 'Teal', note: 'darker' },
+      ],
+    },
+  ];
+  test('each decision → ok and equal', () => {
+    for (const decision of decisions) {
+      const message = { ...base, decision };
+      assert.deepEqual(parsePageMessage(JSON.stringify(message)), { ok: true, value: message });
+    }
+  });
+  test('a session, a prompt id and a decision of a known kind, nothing else', () => {
+    const allow = { ...base, decision: { kind: 'allow' } };
+    refused(page({ ...allow, session: 'x' }));
+    refused(page({ ...allow, prompt: 'ABCDEF0123456789' }));
+    refused(page({ ...allow, prompt: '0123' }));
+    refused(page({ ...base }));
+    refused(page({ ...allow, [MARKER]: 1 }));
+    refused(page({ ...base, decision: { kind: 'always' } }));
+    refused(page({ ...base, decision: { kind: 'allow', updatedPermissions: [] } }));
+    refused(page({ ...base, decision: 'allow' }));
+  });
+  test('answers: one to sixteen, each its distinct labels, its own answer and its note', () => {
+    const one = { labels: ['A'], other: null, note: null };
+    const answers = (list: unknown[]) => ({
+      ...base,
+      decision: { kind: 'answers', answers: list },
+    });
+    refused(page(answers([])));
+    refused(page(answers(Array.from({ length: 17 }, () => one))));
+    refused(page(answers([{ ...one, labels: ['A', 'A'] }])));
+    refused(page(answers([{ ...one, labels: 'A' }])));
+    refused(page(answers([{ labels: ['A'], other: null }])));
+    refused(page(answers([{ ...one, other: 'x'.repeat(64 * 1024 + 1) }])));
+    refused(page(answers([{ ...one, updatedInput: {} }])));
+    assert.equal(
+      parsePageMessage(JSON.stringify(answers(Array.from({ length: 16 }, () => one)))).ok,
+      true,
+    );
+  });
+});
+
 describe("parsePageMessage: F38's acts (S2 16.5)", () => {
   for (const kind of ['update-check', 'update-look', 'update-seen'] as const) {
     const message: PageMessage = { t: 'act', id: 7, kind };
