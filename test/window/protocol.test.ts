@@ -1633,6 +1633,7 @@ describe("parsePageMessage: the answer panel's act answer (S2 8.2.10)", () => {
     { kind: 'allow' },
     { kind: 'allow-always' },
     { kind: 'deny' },
+    { kind: 'terminal' },
     {
       kind: 'answers',
       answers: [

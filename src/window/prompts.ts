@@ -22,6 +22,8 @@ export const GRACE_MS = 3000;
 export const UNSEEN_MS = 10_000;
 /** The most characters of a tool's input a page gets. */
 export const MAX_INPUT = 8000;
+/** The most characters of each other field of a Bash input a page gets. */
+export const MAX_FIELD = 2000;
 const MAX_SUMMARY = 160;
 const SUMMARY_KEYS = ['command', 'file_path', 'path', 'pattern', 'url', 'query', 'description'];
 
@@ -32,6 +34,7 @@ export type ReleaseReason =
   | 'terminal'
   | 'not-waiting'
   | 'unwatched'
+  | 'to-terminal'
   | 'expired'
   | 'stopping'
   | 'cancelled';
@@ -43,6 +46,7 @@ export const DENY_MESSAGE = 'The user denied this tool call';
 export const ANSWER_REFUSALS = {
   stale: 'Claude no longer asks this; look at the terminal',
   noRule: 'this request offers no rule to allow always',
+  cut: 'this request is too long to show in full; answer it in the terminal',
   notQuestion: 'this prompt is not a question',
   notPermission: 'this prompt is a question: answer it',
   shape: 'the answer does not fit the questions; look at them again',
@@ -150,30 +154,40 @@ const DESTINATIONS: Readonly<Record<string, string>> = {
   userSettings: 'user settings',
 };
 
-/** What a permission suggestion does, in words. */
-export function suggestionText(s: Json): string {
+const isText = (value: unknown): value is string => typeof value === 'string';
+
+/** What a permission suggestion does, in words; null when it is not a kind this describes exactly. */
+export function suggestionText(s: Json): string | null {
   const destination = DESTINATIONS[String(s['destination'])];
-  const where = destination === undefined ? '' : ` (${destination})`;
+  if (destination === undefined) return null;
+  const where = ` (${destination})`;
   const rules = s['rules'];
   const directories = s['directories'];
-  if (s['type'] === 'addRules' && Array.isArray(rules)) {
-    const names = rules
-      .filter(isRecord)
-      .map((r) =>
-        typeof r['ruleContent'] === 'string'
-          ? `${String(r['toolName'])}(${r['ruleContent']})`
-          : String(r['toolName']),
-      );
-    const behavior = typeof s['behavior'] === 'string' ? s['behavior'] : 'allow';
-    return `always ${behavior} ${names.join(', ')}${where}`;
+  const behavior = s['behavior'];
+  if (s['type'] === 'addRules' && Array.isArray(rules) && rules.length > 0) {
+    if (!['allow', 'deny', 'ask'].includes(String(behavior))) return null;
+    const names: string[] = [];
+    for (const r of rules) {
+      if (!isRecord(r) || !isText(r['toolName'])) return null;
+      const content = r['ruleContent'];
+      if (content !== undefined && !isText(content)) return null;
+      names.push(content === undefined ? r['toolName'] : `${r['toolName']}(${content})`);
+    }
+    return `always ${String(behavior)} ${names.join(', ')}${where}`;
   }
-  if (s['type'] === 'addDirectories' && Array.isArray(directories)) {
-    return `always allow access to ${directories.map(String).join(', ')}${where}`;
+  if (s['type'] === 'addDirectories' && Array.isArray(directories) && directories.length > 0) {
+    if (!directories.every(isText)) return null;
+    return `always allow access to ${directories.join(', ')}${where}`;
   }
-  if (s['type'] === 'setMode' && typeof s['mode'] === 'string') {
-    return `switch to ${MODES[s['mode']] ?? s['mode']}${where}`;
-  }
-  return `remember this${where}`;
+  const mode = MODES[String(s['mode'])];
+  if (s['type'] === 'setMode' && mode !== undefined) return `switch to ${mode}${where}`;
+  return null;
+}
+
+/** What Allow always keeps, a line each; empty when any suggestion is not described exactly. */
+export function alwaysOf(suggestions: readonly Json[]): string[] {
+  const texts = suggestions.map(suggestionText);
+  return texts.every(isText) ? texts : [];
 }
 
 function summaryOf(input: Json): string {
@@ -212,25 +226,45 @@ export function questionsOf(input: Json): PromptQuestion[] | null {
   return texts.size === out.length ? out : null;
 }
 
+/** A value as a page shows it: a text as it is, anything else as JSON. */
+const shown = (value: unknown): string => (isText(value) ? value : JSON.stringify(value));
+
 function payloadOf(id: string, input: HookInput): PromptPayload | null {
   const base = { id, agent: input.agent, agentType: input.agentType };
   if (input.tool === 'AskUserQuestion') {
     const questions = questionsOf(input.input);
     return questions === null ? null : { ...base, kind: 'question', questions };
   }
-  const command = input.input['command'];
-  const bash = input.tool === 'Bash' && typeof command === 'string';
+  const { command, description, ...rest } = input.input;
+  const bash = input.tool === 'Bash' && isText(command);
+  let more = 0;
+  const cut = (text: string, most: number): string => {
+    more += Math.max(0, text.length - most);
+    return text.slice(0, most);
+  };
   const full = bash ? command : JSON.stringify(input.input, null, 2);
-  const description = input.input['description'];
+  const shownInput = cut(full, MAX_INPUT);
+  const fields = bash
+    ? Object.entries(rest).map(([key, value]) => ({
+        key: cut(key, MAX_SUMMARY),
+        value: cut(shown(value), MAX_FIELD),
+      }))
+    : [];
+  const shownDescription =
+    bash && description !== undefined ? cut(shown(description), MAX_FIELD) : null;
+  const allow = more === 0;
   return {
     ...base,
     kind: 'permission',
     tool: input.tool,
     summary: summaryOf(input.input),
-    input: full.slice(0, MAX_INPUT),
-    more: Math.max(0, full.length - MAX_INPUT),
-    description: bash && typeof description === 'string' ? description : null,
-    always: input.suggestions.map(suggestionText),
+    input: shownInput,
+    more,
+    description: shownDescription,
+    fields,
+    unsandboxed: bash && rest['dangerouslyDisableSandbox'] === true,
+    allow,
+    always: allow ? alwaysOf(input.suggestions) : [],
   };
 }
 
@@ -335,10 +369,15 @@ export function createPrompts(deps: PromptsDeps, newId: () => string): Prompts {
         reply = made;
       } else if (decision.kind === 'deny') {
         reply = { behavior: 'deny', message: DENY_MESSAGE, interrupt: true };
+      } else if (decision.kind === 'terminal') {
+        release(id, 'to-terminal');
+        return { ok: true };
       } else if (payload.kind !== 'permission') {
         return { ok: false, error: ANSWER_REFUSALS.notPermission };
+      } else if (!payload.allow) {
+        return { ok: false, error: ANSWER_REFUSALS.cut };
       } else if (decision.kind === 'allow-always') {
-        if (one.input.suggestions.length === 0) return { ok: false, error: ANSWER_REFUSALS.noRule };
+        if (payload.always.length === 0) return { ok: false, error: ANSWER_REFUSALS.noRule };
         reply = { behavior: 'allow', updatedPermissions: one.input.suggestions };
       } else {
         reply = { behavior: 'allow' };

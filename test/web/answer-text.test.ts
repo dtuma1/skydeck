@@ -33,6 +33,9 @@ const BASH = {
   input: 'ls',
   more: 0,
   description: null,
+  fields: [],
+  unsandboxed: false,
+  allow: true,
   always: [],
 } satisfies PromptPayload;
 
@@ -44,7 +47,10 @@ describe('the panel’s words', () => {
     assert.equal(agentLine({ ...BASH, agent: 'a1', agentType: 'Explore' }), 'asked by Explore');
     assert.equal(agentLine({ ...BASH, agent: 'a1' }), 'asked by a subagent');
     assert.equal(moreLine(0), null);
-    assert.equal(moreLine(12), '… 12 more characters, not shown');
+    assert.match(
+      moreLine(12) ?? '',
+      /^… 12 more characters, not shown\. Answer it in the terminal/,
+    );
   });
 
   test('answerNote: none when taken, the lost line, else the server’s words', () => {

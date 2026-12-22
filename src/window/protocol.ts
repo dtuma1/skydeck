@@ -339,6 +339,7 @@ export type AnswerDecision =
   | { kind: 'allow' }
   | { kind: 'allow-always' }
   | { kind: 'deny' }
+  | { kind: 'terminal' }
   | { kind: 'answers'; answers: QuestionAnswer[] };
 /** S2 8.2.10: one option of a question as the page shows it. */
 export interface PromptOption {
@@ -367,9 +368,15 @@ export type PromptPayload =
       summary: string;
       /** The Bash command, else the input as JSON, cut at 8,000 characters. */
       input: string;
-      /** How many characters were cut. */
+      /** How many characters were cut, of the input and of every field. */
       more: number;
       description: string | null;
+      /** A Bash input's other fields, a value as JSON unless a text; each cut at 2,000. */
+      fields: { key: string; value: string }[];
+      /** A Bash command that asks to run outside the sandbox. */
+      unsandboxed: boolean;
+      /** False when anything was cut: Allow is not offered, the terminal shows it all. */
+      allow: boolean;
       /** The rules Allow always would keep, one line each; empty: it is not offered. */
       always: string[];
     })
@@ -1366,6 +1373,7 @@ const DECISION: Check = (value, where) => {
     case 'allow':
     case 'allow-always':
     case 'deny':
+    case 'terminal':
       return PLAIN_DECISION(value, where);
     case 'answers':
       return ANSWERS_DECISION(value, where);

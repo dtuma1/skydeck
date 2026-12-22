@@ -9,6 +9,8 @@ export const ANSWER_TEXTS = {
   allow: 'Allow',
   always: 'Allow always',
   deny: 'Deny',
+  terminal: 'Answer in the terminal',
+  unsandboxed: 'Runs outside the sandbox',
   submit: 'Submit',
   other: 'Your own answer',
   note: 'Note to Claude (optional)',
@@ -44,7 +46,9 @@ export function agentLine(prompt) {
  * @returns {string | null}
  */
 export function moreLine(more) {
-  return more > 0 ? `… ${more} more characters, not shown` : null;
+  return more > 0
+    ? `… ${more} more characters, not shown. Answer it in the terminal to see it all.`
+    : null;
 }
 
 /**

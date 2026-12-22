@@ -72,6 +72,29 @@
   outline: 2px solid var(--selline);
   outline-offset: 1px;
 }
+.answer-warning {
+  margin: 4px 0;
+  padding: 4px 8px;
+  border-left: 3px solid var(--crash);
+  color: var(--crash);
+  font-weight: 600;
+}
+.answer-fields {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px 10px;
+  margin: 6px 0;
+  font-family: var(--term-font);
+  font-size: 13px;
+}
+.answer-field-key {
+  color: var(--dim);
+}
+.answer-field-value {
+  margin: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
 .answer-actions {
   display: flex;
   flex-wrap: wrap;

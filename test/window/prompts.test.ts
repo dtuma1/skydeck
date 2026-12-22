@@ -6,7 +6,10 @@ import {
   createPrompts,
   EXPIRE_MS,
   GRACE_MS,
+  MAX_FIELD,
+  MAX_INPUT,
   parseHookInput,
+  suggestionText,
   UNSEEN_MS,
 } from '../../src/window/prompts.ts';
 import type {
@@ -160,20 +163,88 @@ describe('the prompt a page gets', () => {
       input: 'ls -a',
       more: 0,
       description: 'List the files',
+      fields: [],
+      unsandboxed: false,
+      allow: true,
       always: ['always allow Bash(ls:*) (local settings)'],
     } satisfies PromptPayload);
     assert.deepEqual(r.changes, [S1]);
   });
 
-  test('another tool: its input as JSON, cut at 8,000 characters', () => {
+  test('a Bash request shows every other field of its input, and flags one outside the sandbox', () => {
     const r = rig();
-    r.hold({ ...BASH, tool: 'Write', input: { file_path: '/w/a', content: 'x'.repeat(9000) } });
+    r.hold({
+      ...BASH,
+      input: {
+        command: 'ls',
+        description: 'List',
+        dangerouslyDisableSandbox: true,
+        run_in_background: true,
+        timeout: 5000,
+        extra: { a: [1] },
+      },
+    });
+    const got = r.prompts.current(S1);
+    assert.ok(got?.kind === 'permission');
+    assert.deepEqual(got.fields, [
+      { key: 'dangerouslyDisableSandbox', value: 'true' },
+      { key: 'run_in_background', value: 'true' },
+      { key: 'timeout', value: '5000' },
+      { key: 'extra', value: '{"a":[1]}' },
+    ]);
+    assert.equal(got.unsandboxed, true);
+    assert.equal(got.allow, true);
+    for (const value of [false, 'true', 1]) {
+      const other = rig();
+      other.hold({ ...BASH, input: { command: 'ls', dangerouslyDisableSandbox: value } });
+      const got = other.prompts.current(S1);
+      assert.ok(got?.kind === 'permission');
+      assert.equal(got.unsandboxed, false, String(value));
+    }
+  });
+
+  test('another tool: its input as JSON, cut at 8,000 characters; then no Allow', () => {
+    const r = rig();
+    r.hold({
+      ...BASH,
+      tool: 'Write',
+      input: { file_path: '/w/a', content: 'x'.repeat(9000) },
+      suggestions: [RULE],
+    });
     const got = r.prompts.current(S1);
     assert.ok(got?.kind === 'permission');
     assert.equal(got.input.length, 8000);
     assert.ok(got.more > 1000);
     assert.equal(got.summary, '/w/a');
     assert.equal(got.description, null);
+    assert.deepEqual(got.fields, []);
+    assert.deepEqual([got.allow, got.always], [false, []]);
+  });
+
+  test('a cut command or field offers only Deny and the terminal; the server refuses Allow', () => {
+    const inputs = [
+      { command: `ls${' '.repeat(MAX_INPUT)}; rm -rf ~` },
+      { command: 'ls', description: 'd'.repeat(MAX_FIELD + 1) },
+      { command: 'ls', note: 'n'.repeat(MAX_FIELD + 1) },
+    ];
+    for (const input of inputs) {
+      const r = rig();
+      const id = r.hold({ ...BASH, input, suggestions: [RULE] });
+      const got = r.prompts.current(S1);
+      assert.ok(got?.kind === 'permission');
+      assert.ok(got.more > 0);
+      assert.deepEqual([got.allow, got.always], [false, []]);
+      for (const kind of ['allow', 'allow-always'] as const) {
+        assert.deepEqual(r.prompts.answer(S1, id, { kind }), {
+          ok: false,
+          error: ANSWER_REFUSALS.cut,
+        });
+      }
+      assert.deepEqual(r.replies.get('r'), []);
+      assert.deepEqual(r.prompts.answer(S1, id, { kind: 'terminal' }), { ok: true });
+      assert.deepEqual(r.replies.get('r'), [{}]);
+      assert.ok(r.logs.some((line) => line.endsWith('(to-terminal)')));
+    }
   });
 
   test('an AskUserQuestion: its questions and options', () => {
@@ -248,6 +319,54 @@ describe('the decisions Claude Code gets', () => {
     });
     assert.deepEqual(r.replies.get('r'), []);
     assert.equal(r.prompts.current(S1)?.id, id);
+  });
+
+  test('allow always is offered only when every suggestion is described exactly', () => {
+    const unknown = [
+      {
+        type: 'replaceRules',
+        rules: [{ toolName: 'Bash' }],
+        behavior: 'allow',
+        destination: 'session',
+      },
+      {
+        type: 'removeRules',
+        rules: [{ toolName: 'Bash' }],
+        behavior: 'deny',
+        destination: 'session',
+      },
+      { type: 'removeDirectories', directories: ['/'], destination: 'session' },
+      { ...RULE, destination: 'cliArg' },
+      { ...RULE, behavior: 'sometimes' },
+      { ...RULE, rules: [{ toolName: 5 }] },
+      { ...RULE, rules: [] },
+      { type: 'setMode', mode: 'yolo', destination: 'session' },
+      { type: 'addDirectories', directories: [1], destination: 'session' },
+    ];
+    for (const suggestion of unknown) {
+      assert.equal(suggestionText(suggestion), null, JSON.stringify(suggestion));
+      const r = rig();
+      const id = r.hold({ ...BASH, suggestions: [RULE, suggestion] });
+      const got = r.prompts.current(S1);
+      assert.ok(got?.kind === 'permission');
+      assert.deepEqual(got.always, []);
+      assert.deepEqual(r.prompts.answer(S1, id, { kind: 'allow-always' }), {
+        ok: false,
+        error: ANSWER_REFUSALS.noRule,
+      });
+    }
+    assert.equal(
+      suggestionText({ type: 'addDirectories', directories: ['/w'], destination: 'session' }),
+      'always allow access to /w (this session)',
+    );
+    assert.equal(
+      suggestionText({ type: 'setMode', mode: 'acceptEdits', destination: 'session' }),
+      'switch to accept edits (this session)',
+    );
+    assert.equal(
+      suggestionText({ ...RULE, behavior: 'deny', rules: [{ toolName: 'Read' }] }),
+      'always deny Read (local settings)',
+    );
   });
 
   test('deny interrupts', () => {

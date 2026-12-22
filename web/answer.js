@@ -136,6 +136,9 @@ export function createAnswerPanel(root, deps) {
    */
   function permissionBody(prompt) {
     const parts = [];
+    if (prompt.unsandboxed) {
+      parts.push(element('p', 'answer-warning', ANSWER_TEXTS.unsandboxed));
+    }
     if (prompt.description !== null) {
       parts.push(element('p', 'answer-description', prompt.description));
     }
@@ -144,16 +147,28 @@ export function createAnswerPanel(root, deps) {
     code.tabIndex = 0;
     code.setAttribute('aria-label', `${prompt.tool} input`);
     parts.push(code);
+    if (prompt.fields.length > 0) {
+      const list = element('dl', 'answer-fields');
+      for (const field of prompt.fields) {
+        list.append(
+          element('dt', 'answer-field-key', field.key),
+          element('dd', 'answer-field-value', field.value),
+        );
+      }
+      parts.push(list);
+    }
     const more = moreLine(prompt.more);
     if (more !== null) {
       parts.push(element('p', 'answer-more', more));
     }
     const row = element('div', 'answer-actions');
-    const allow = button('answer-button answer-primary', ANSWER_TEXTS.allow);
-    allow.dataset.yes = 'yes';
-    allow.addEventListener('click', () => void send(prompt, { kind: 'allow' }));
-    row.appendChild(allow);
-    if (prompt.always.length > 0) {
+    if (prompt.allow) {
+      const allow = button('answer-button answer-primary', ANSWER_TEXTS.allow);
+      allow.dataset.yes = 'yes';
+      allow.addEventListener('click', () => void send(prompt, { kind: 'allow' }));
+      row.appendChild(allow);
+    }
+    if (prompt.allow && prompt.always.length > 0) {
       const always = button('answer-button answer-always', ANSWER_TEXTS.always);
       always.dataset.yes = 'yes';
       always.title = prompt.always.join('\n');
@@ -164,8 +179,13 @@ export function createAnswerPanel(root, deps) {
     const deny = button('answer-button answer-deny', ANSWER_TEXTS.deny);
     deny.addEventListener('click', () => void send(prompt, { kind: 'deny' }));
     row.appendChild(deny);
+    if (!prompt.allow) {
+      const terminal = button('answer-button answer-terminal', ANSWER_TEXTS.terminal);
+      terminal.addEventListener('click', () => void send(prompt, { kind: 'terminal' }));
+      row.appendChild(terminal);
+    }
     parts.push(row);
-    if (prompt.always.length > 0) {
+    if (prompt.allow && prompt.always.length > 0) {
       const rules = element('p', 'answer-rules', `Allow always: ${prompt.always.join('; ')}`);
       rules.id = 'answer-rules';
       parts.push(rules);
