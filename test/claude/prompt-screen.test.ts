@@ -41,6 +41,10 @@ describe(`readPromptScreen on Claude Code ${VERSION}'s screens`, () => {
     assert.deepEqual(await fixture('placeholder'), input(''));
   });
 
+  test('the box of a named session: the name on its top rule', async () => {
+    assert.deepEqual(await fixture('named'), input(''));
+  });
+
   test('a busy session shows the empty box: it takes a prompt', async () => {
     assert.deepEqual(await fixture('busy'), input(''));
   });
@@ -142,6 +146,42 @@ describe('readPromptScreen: the empty box rule', () => {
 
   test('a glyph without the no-break space is not the box (a transcript echo)', () => {
     assert.deepEqual(readPromptScreen([rule, [cell('❯'), cell(' '), cell('x')], rule]), {
+      kind: 'unknown',
+    });
+  });
+});
+
+describe('readPromptScreen: a named session’s top rule', () => {
+  const row = (text: string): ScreenRow =>
+    [...text].map((chars) => ({ chars, dim: false, inverse: false }));
+  const rule = row('─'.repeat(30));
+  const box = row('❯\u00a0');
+
+  test('few or no dashes before a long name, also one cut with …', () => {
+    for (const top of [`${'─'.repeat(7)} ${'n'.repeat(20)} ─`, ` ${'m'.repeat(26)}… ─`]) {
+      assert.deepEqual(readPromptScreen([row(top), box, rule]), input(''), top);
+    }
+  });
+
+  test('text that ends in ` ─` without dashes or `…` before it is not a rule', () => {
+    const output = row(`⏺ ${'y'.repeat(25)} ─`);
+    assert.deepEqual(readPromptScreen([output, box, rule]), { kind: 'unknown' });
+  });
+
+  test('a named rule that stops before the last cell is not a rule', () => {
+    const short = row(`${'─'.repeat(10)} name ─   `);
+    assert.deepEqual(readPromptScreen([short, box, rule]), { kind: 'unknown' });
+  });
+
+  test('a named rule is never the bottom one', () => {
+    const named = row(`${'─'.repeat(10)} name ─`);
+    const footer = row('  ⏵⏵ auto mode on (shift+tab to cycle)');
+    assert.deepEqual(readPromptScreen([rule, box, named, footer]), { kind: 'unknown' });
+  });
+
+  test('a draft line that ends like a named rule: no box, so nothing is sent', () => {
+    const draft = row(`  ${'─'.repeat(5)} draft ─`);
+    assert.deepEqual(readPromptScreen([rule, row('❯\u00a0first'), draft, rule]), {
       kind: 'unknown',
     });
   });
