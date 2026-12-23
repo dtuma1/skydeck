@@ -150,3 +150,28 @@ describe('readPromptScreen: the empty box rule', () => {
     });
   });
 });
+
+describe('readPromptScreen: a named session’s top rule', () => {
+  const row = (text: string): ScreenRow =>
+    [...text].map((chars) => ({ chars, dim: false, inverse: false }));
+  const rule = row('─'.repeat(30));
+  const box = row('❯\u00a0');
+
+  test('few or no dashes before a long name, also one cut with …', () => {
+    for (const top of [`${'─'.repeat(7)} ${'n'.repeat(20)} ─`, ` ${'m'.repeat(26)}… ─`]) {
+      assert.deepEqual(readPromptScreen([row(top), box, rule]), input(''), top);
+    }
+  });
+
+  test('a row that does not reach the last cell is not a rule', () => {
+    assert.deepEqual(readPromptScreen([row(`${'─'.repeat(20)} name ─ `), box, rule]), {
+      kind: 'unknown',
+    });
+  });
+
+  test('a named rule is never the bottom one: a dialog under it stays a dialog', () => {
+    const named = row(`${'─'.repeat(10)} Do you want to proceed? ─`);
+    const screen = [rule, box, named, row(' ❯ 1. Yes'), row(' esc to cancel')];
+    assert.deepEqual(readPromptScreen(screen), { kind: 'dialog' });
+  });
+});
