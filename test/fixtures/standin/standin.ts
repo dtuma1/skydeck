@@ -542,6 +542,15 @@ let view: 'box' | 'dialog' | 'menu' = 'box';
 let onPaste: string | null = null;
 const PASTE_START = `${ESC}[200~`;
 const PASTE_END = `${ESC}[201~`;
+const SHIFT_TAB = `${ESC}[Z`;
+/** The box's permission modes, in Claude Code's Shift+Tab order, and the footer of each. */
+const MODE_FOOTERS = [
+  '  ⏸ manual mode on · ? for shortcuts',
+  '  ⏵⏵ accept edits on (shift+tab to cycle)',
+  '  ⏸ plan mode on (shift+tab to cycle)',
+  '  ⏵⏵ auto mode on (shift+tab to cycle)',
+];
+let boxMode = 0;
 
 function pumpBox(): void {
   while (!blocked && pending !== '') {
@@ -552,7 +561,12 @@ function pumpBox(): void {
       pending = pending.slice(end + PASTE_END.length);
       continue;
     }
-    if (PASTE_START.startsWith(pending)) break;
+    if (pending.startsWith(SHIFT_TAB)) {
+      boxMode = (boxMode + 1) % MODE_FOOTERS.length;
+      pending = pending.slice(SHIFT_TAB.length);
+      continue;
+    }
+    if (PASTE_START.startsWith(pending) || SHIFT_TAB.startsWith(pending)) break;
     const char = pending[0] as string;
     pending = pending.slice(1);
     if (char === '\r') {
@@ -596,7 +610,8 @@ function drawBox(): void {
   } else if (view === 'menu') {
     lines.push('  ❯ an earlier prompt', '  ⌕ Filter history…', '', '  ↑/↓ to navigate · esc to cancel');
   } else {
-    lines.push(rule, `❯\u00a0${boxText.split('\n').join('\n  ')}`, rule, '  ? for shortcuts');
+    const footer = MODE_FOOTERS[boxMode] ?? '';
+    lines.push(rule, `❯\u00a0${boxText.split('\n').join('\n  ')}`, rule, footer);
   }
   draw(`${ESC}[H${ESC}[2J${lines.join('\n')}`);
 }

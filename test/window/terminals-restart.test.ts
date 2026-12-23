@@ -103,6 +103,18 @@ describe('registry: a restart holds its terminal’s number (#166)', () => {
     assert.equal(r.registry.close(id), 'ok');
   });
 
+  test('held: a key from the page (Shift+Tab) does not reach the program the restart ends; let go, keys reach it again', async (t) => {
+    const box = await registrySandbox(t);
+    const r = box.registry();
+    const id = await running(box, r, 1);
+    const shiftTab = new TextEncoder().encode('\x1b[Z');
+    const hold = r.registry.holdSlot(id);
+    assert.ok(hold !== null);
+    assert.equal(r.registry.input(id, shiftTab), 'held');
+    hold.release();
+    assert.equal(r.registry.input(id, shiftTab), 'ok');
+  });
+
   test('a hold let go while the program runs (the restart was given up): the number stays, and its later exit frees it as F43 does', async (t) => {
     const box = await registrySandbox(t);
     const r = box.registry();

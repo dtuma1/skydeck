@@ -2156,6 +2156,7 @@ export function createRegistry(deps: RegistryDeps): Registry {
       const term = terms.get(termId);
       if (term === undefined) return 'unknown';
       if (isOver(term.info.state) || term.shell?.ending === true) return 'ended';
+      if (term.hold !== null) return 'held';
       const claim = usable(term);
       // S2 7.1 step 5: while the keeper does not take what waits, input is refused.
       if (claim === null || claim.link.unwritten() > INPUT_UNWRITTEN) return 'full';

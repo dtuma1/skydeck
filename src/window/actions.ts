@@ -29,7 +29,9 @@
  * when S2 9.6 allows it, and an edit is made by step 1's own functions (design 7.1, 7.3) on a
  * session the store knows. No action carries a program or an argument list (S2 8.3).
  */
-import { withNewChoices } from '../claude/launch.ts';
+import { modelRestartFlags, unknownFlags, withNewChoices } from '../claude/launch.ts';
+import { launchReaches } from '../claude/live-mode.ts';
+import type { PermissionMode } from '../claude/new-choices.ts';
 import { statusProvider } from '../github.ts';
 import { RefError, SkydeckError } from '../platform/errors.ts';
 import type { Deck } from '../sessions/deck.ts';
@@ -138,8 +140,11 @@ export interface ActionDeps {
    *  (shells.ts, one per server). Absent: the kind answers "skydeck cannot do that action". */
   shells?: Pick<Shells, 'open'>;
   /** Fork plan unit 3 (S2 12.6): `act send`, a prompt typed into a session's terminal (send.ts,
-   *  one per server). Absent: the kind answers "skydeck cannot do that action". */
-  sends?: Pick<Sends, 'send'>;
+   *  one per server), and the composer's `mode` and `model` (a restart once Claude is idle).
+   *  Absent: the kinds answer "skydeck cannot do that action". */
+  sends?: Pick<Sends, 'send' | 'mode' | 'whenIdle'>;
+  /** S2 12.6: a mode act ended, whatever its outcome: the footer is read again for the lists. */
+  modeChanged?: (term: string) => void;
   /** Fork plan unit 4 (S2 8.2.10): `act answer`, the page's answer to a held prompt (prompts.ts,
    *  one per server). Absent: the kind answers "skydeck cannot do that action". */
   prompts?: Pick<Prompts, 'answer'>;
@@ -183,6 +188,28 @@ const LINK_FAILED = {
   edge: 'the link could not be opened: Edge could not be started',
 } as const;
 const NOT_AN_ACTION = 'skydeck cannot do that action';
+const FOOTER_NOT_REACHED =
+  "the terminal shows a permission mode that this session's launch does not reach; look at it first";
+const FLAGS_NOT_KNOWN =
+  'skydeck does not know the flags this session started with, so a model change can lose some; use Restart > Other flags… and write the flags with --model';
+
+/** S2 12.6: the model restart's flags, or why it refuses (a flag would go without a word). */
+function modelFlags(
+  launch: readonly string[] | null,
+  model: string,
+  mode: PermissionMode,
+): string[] | { refusal: string } {
+  if (launch === null) return { refusal: FLAGS_NOT_KNOWN };
+  const unknown = unknownFlags(launch);
+  if (unknown.length > 0) {
+    return {
+      refusal: `this session started with flags skydeck does not know (${unknown.join(' ')}), so a model change would lose them; use Restart > Other flags… and write the flags with --model`,
+    };
+  }
+  if (!launchReaches(launch, mode)) return { refusal: FOOTER_NOT_REACHED };
+  return modelRestartFlags(launch, model, mode);
+}
+
 /** Issue #234: the acts that start programs with the server's environment (S2 5.2). */
 const STARTS_WITH_SERVER_ENV: ReadonlySet<ActMessage['kind']> = new Set([
   'new',
@@ -605,6 +632,25 @@ export function createActions(deps: ActionDeps): ActionHandler {
         return sent.kind === 'typed'
           ? { ...refusal(sent.error), typed: true }
           : refusal(sent.error);
+      }
+      case 'mode': {
+        if (deps.sends === undefined) return refusal(NOT_AN_ACTION);
+        try {
+          const set = await deps.sends.mode(action.term, action.mode);
+          return set.ok ? DONE : refusal(set.error);
+        } finally {
+          deps.modeChanged?.(action.term);
+        }
+      }
+      case 'model': {
+        if (deps.sends === undefined) return refusal(NOT_AN_ACTION);
+        const { model } = action;
+        const ran = await deps.sends.whenIdle(action.term, (idle) =>
+          restarts.restart(action.term, idle.sessionId, (launch) =>
+            modelFlags(launch, model, idle.mode),
+          ),
+        );
+        return ran.ok ? restarted(ran.value) : refusal(ran.error);
       }
       case 'answer': {
         if (deps.prompts === undefined) return refusal(NOT_AN_ACTION);

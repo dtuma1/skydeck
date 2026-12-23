@@ -6,9 +6,14 @@ import type { RowPayload, TerminalPayload } from '../../src/window/protocol.ts';
 import {
   COMPOSER_TEXTS,
   composerMode,
+  controlNote,
   createDrafts,
   isSendKey,
   IDLE_GRACE_MS,
+  modeChoices,
+  modelChoices,
+  openedMsOf,
+  placeholderFor,
   promptOf,
   sendNote,
   stillPending,
@@ -27,7 +32,7 @@ describe('composerMode', () => {
       reason: null,
       term: '0123456789ab',
     });
-    assert.match(COMPOSER_TEXTS.placeholder, /queues while Claude works/);
+    assert.match(COMPOSER_TEXTS.hint, /queues while Claude works/);
   });
   test('an idle session (row state waiting, no dialog) takes it', () => {
     const pane: Pane = {
@@ -256,5 +261,121 @@ describe('sendNote', () => {
   });
   test('a refusal: did not go, with its words', () => {
     assert.equal(sendNote({ ok: false, error: 'no' }, LOST), 'The message did not go: no.');
+  });
+});
+
+describe('placeholderFor', () => {
+  test("the session's title, else Claude", () => {
+    assert.equal(placeholderFor('DE-1 fix the build'), 'Message DE-1 fix the build…');
+    assert.equal(placeholderFor('  '), 'Message Claude…');
+    assert.equal(placeholderFor(null), 'Message Claude…');
+  });
+});
+
+describe('modeChoices', () => {
+  test("the footer's mode in agent-sesh-manager's words, the reachable modes as rows", () => {
+    assert.deepEqual(
+      modeChoices({ mode: 'bypassPermissions', modes: ['manual', 'plan', 'bypassPermissions'] }),
+      {
+        value: 'Approve everything',
+        choices: [
+          { mode: 'manual', label: 'Ask for each tool', current: false },
+          { mode: 'plan', label: 'Plan', current: false },
+          { mode: 'bypassPermissions', label: 'Approve everything', current: true },
+        ],
+      },
+    );
+  });
+  test('nothing read: Mode and no rows; no mode in the footer yet: Mode with the rows', () => {
+    assert.deepEqual(modeChoices(undefined), { value: 'Mode', choices: [] });
+    assert.equal(modeChoices({ mode: null, modes: ['manual'] }).value, 'Mode');
+    assert.equal(modeChoices({ mode: null, modes: ['manual'] }).choices.length, 1);
+  });
+});
+
+describe('modelChoices', () => {
+  const last = { model: 'claude-opus-5-5', v: 4, epoch: 1, ts: 1_000 };
+  const current = (shown: ReturnType<typeof modelChoices>) =>
+    shown.choices.filter((choice) => choice.current).map((choice) => choice.alias);
+  const labels = ['fable', 'opus', 'sonnet', 'haiku', 'opusplan'];
+  test("Claude's last model as the header says it, its family checked", () => {
+    const shown = modelChoices(last, null);
+    assert.equal(shown.value, 'Opus 5.5');
+    assert.deepEqual(
+      shown.choices.map((choice) => choice.alias),
+      labels,
+    );
+    assert.deepEqual(
+      shown.choices.filter((choice) => choice.current).map((choice) => choice.alias),
+      ['opus'],
+    );
+    assert.equal(modelChoices(null, null).value, 'Model');
+  });
+  test('a pick shows until a message of Claude after it names the model', () => {
+    const picked = { alias: 'sonnet' as const, after: { epoch: 1, version: 4 } };
+    const kept = modelChoices(last, picked);
+    assert.equal(kept.value, 'Sonnet');
+    assert.equal(kept.picked, picked);
+    assert.deepEqual(
+      kept.choices.filter((choice) => choice.current).map((choice) => choice.alias),
+      ['sonnet'],
+    );
+    const later = modelChoices({ model: 'claude-sonnet-5-5', v: 5, epoch: 1, ts: 2_000 }, picked);
+    assert.equal(later.value, 'Sonnet 5.5');
+    assert.equal(later.picked, null);
+    assert.equal(modelChoices({ ...last, epoch: 2 }, picked).picked, null, 'another epoch');
+    assert.equal(modelChoices(null, picked).value, 'Sonnet');
+  });
+  test("the launch's --model while Claude's last message is older than the terminal (a restart with a model)", () => {
+    const restarted = { model: 'haiku' as const, openedMs: 1_500 };
+    const shown = modelChoices(last, null, restarted);
+    assert.equal(shown.value, 'Haiku');
+    assert.deepEqual(current(shown), ['haiku']);
+    assert.equal(modelChoices(null, null, restarted).value, 'Haiku', 'no message yet');
+    const named = modelChoices({ ...last, model: 'claude-haiku-4-5', ts: 1_600 }, null, restarted);
+    assert.equal(named.value, 'Haiku 4.5', "Claude's next message names it");
+    assert.equal(modelChoices(last, null, { model: null, openedMs: 1_500 }).value, 'Opus 5.5');
+    assert.equal(modelChoices({ ...last, ts: null }, null, restarted).value, 'Opus 5.5');
+  });
+  test('a launch with opusplan checks opusplan while Claude answers as Opus or Sonnet', () => {
+    const plan = { model: 'opusplan' as const, openedMs: 500 };
+    assert.deepEqual(current(modelChoices(last, null, plan)), ['opusplan']);
+    const sonnet = { model: 'claude-sonnet-5-5', v: 5, epoch: 1, ts: 2_000 };
+    const work = modelChoices(sonnet, null, plan);
+    assert.equal(work.value, 'Sonnet 5.5');
+    assert.deepEqual(current(work), ['opusplan']);
+    const haiku = { model: 'claude-haiku-4-5', v: 6, epoch: 1, ts: 3_000 };
+    assert.deepEqual(current(modelChoices(haiku, null, plan)), ['haiku'], 'a /model since');
+  });
+});
+
+describe('openedMsOf', () => {
+  test('nanoseconds as text to milliseconds; null for what is no number', () => {
+    assert.equal(openedMsOf('1794470400000000000'), 1794470400000);
+    assert.equal(openedMsOf(''), null);
+    assert.equal(openedMsOf('12x'), null);
+  });
+});
+
+describe('controlNote', () => {
+  const lost = 'the connection was lost';
+  test("none for an act that went; else the prefix and the server's words", () => {
+    assert.equal(controlNote('The mode was not set', { ok: true, error: null }, lost), null);
+    assert.equal(
+      controlNote('The mode was not set', { ok: false, error: 'Claude is working' }, lost),
+      'The mode was not set: Claude is working.',
+    );
+    assert.equal(
+      controlNote(
+        'The model did not change',
+        { ok: false, error: 'typed, not sent', typed: true },
+        lost,
+      ),
+      'Typed, not sent.',
+    );
+    assert.equal(
+      controlNote('The mode was not set', { ok: false, error: lost }, lost),
+      COMPOSER_TEXTS.lostControl,
+    );
   });
 });

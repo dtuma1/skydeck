@@ -911,6 +911,21 @@ export function createChat(root, deps) {
         ? null
         : { epoch: feed.epoch, version: feed.version };
     },
+    /**
+     * Claude's last message with a model in the main chat of the session `id`: the model, the
+     * message's version, the chat's epoch and the message's time; null when none came.
+     * @param {string} id
+     * @returns {{ model: string, v: number, epoch: number | null, ts: number | null } | null}
+     */
+    lastModel(id) {
+      const feed = feeds.get(chatKey(id, null));
+      const last = feed?.messages.findLast(
+        (message) => message.role === 'agent' && typeof message.model === 'string',
+      );
+      return feed === undefined || last === undefined || last.role !== 'agent' || !last.model
+        ? null
+        : { model: last.model, v: last.v, epoch: feed.epoch, ts: last.ts };
+    },
     /** @returns {string | null} */
     shown() {
       return session;

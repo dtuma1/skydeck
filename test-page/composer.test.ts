@@ -121,7 +121,11 @@ test('the composer under the chat', async (t) => {
       await showChat(l, S1);
       assert.equal(await box(l).isVisible(), true);
       assert.equal(await box(l).isDisabled(), false);
-      assert.match((await box(l).getAttribute('placeholder')) ?? '', /queues while Claude works/);
+      assert.equal(await box(l).getAttribute('placeholder'), `Message session ${S1.slice(0, 8)}…`);
+      assert.match(
+        (await box(l).getAttribute('aria-description')) ?? '',
+        /queues while Claude works/,
+      );
       assert.equal(await note(l).isVisible(), false);
       await l.page.locator('#cards .header-chat').click();
       await until(async () => !(await box(l).isVisible()), 'the box hides with the chat');

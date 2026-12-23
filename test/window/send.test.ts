@@ -1,11 +1,14 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 
+import { SHIFT_TAB } from '../../src/claude/live-mode.ts';
+import type { PermissionMode } from '../../src/claude/new-choices.ts';
 import type { ScreenRow } from '../../src/claude/prompt-screen.ts';
 import type { TerminalInfo } from '../../src/window/hub.ts';
 import {
   cleanPrompt,
   createSends,
+  MAX_PRESSES,
   PASTE_END,
   PASTE_START,
   SEND_REFUSALS,
@@ -68,6 +71,8 @@ interface Options {
   /** What the program does with what is written: the screens from then on. */
   onWrite?: (data: string, clean: string) => ScreenRow[][] | undefined;
   input?: (data: string) => 'ok' | 'full' | 'ended' | 'unknown';
+  /** The session's recorded launch; none by default. */
+  launch?: readonly string[];
 }
 
 function setup(options: Options = {}) {
@@ -105,6 +110,7 @@ function setup(options: Options = {}) {
       },
     },
     live: () => (options.live === undefined ? { status: 'idle' } : options.live()),
+    launch: () => options.launch ?? null,
     log: (line) => logs.push(line),
   };
   return {
@@ -350,5 +356,301 @@ describe('send: one at a time for a terminal', () => {
       `${PASTE_START}two${PASTE_END}`,
       '\r',
     ]);
+  });
+});
+
+const FOOTERS: Readonly<Record<PermissionMode, string>> = {
+  manual: '  ⏸ manual mode on · ? for shortcuts',
+  acceptEdits: '  ⏵⏵ accept edits on (shift+tab to cycle)',
+  plan: '  ⏸ plan mode on (shift+tab to cycle)',
+  auto: '  ⏵⏵ auto mode on (shift+tab to cycle)',
+  bypassPermissions: '  ⏵⏵ bypass permissions on (shift+tab to cycle)',
+  dontAsk: "  ⏵⏵ don't ask on (shift+tab to cycle)",
+};
+const modeBox = (mode: PermissionMode, text = ''): ScreenRow[] => [
+  ...box(text).slice(0, -1),
+  row(FOOTERS[mode]),
+];
+const PLAIN: PermissionMode[] = ['manual', 'acceptEdits', 'plan', 'auto'];
+const BYPASS: PermissionMode[] = ['manual', 'acceptEdits', 'plan', 'bypassPermissions', 'auto'];
+const ALLOWS_BYPASS = ['claude', '--allow-dangerously-skip-permissions'];
+
+/** A stand-in Claude whose Shift+Tab moves along `cycle` from `start`. */
+function cycling(start: PermissionMode, cycle = PLAIN, options: Options = {}) {
+  let at = cycle.indexOf(start);
+  const made = setup({
+    screens: [modeBox(start)],
+    onWrite(data, clean) {
+      if (data !== SHIFT_TAB)
+        return data === '\r' ? [modeBox(cycle[at] ?? 'manual')] : [box(clean)];
+      at = at < 0 ? 0 : (at + 1) % cycle.length;
+      return [modeBox(cycle[at] ?? 'manual')];
+    },
+    ...options,
+  });
+  return { ...made, presses: () => made.written.filter((data) => data === SHIFT_TAB).length };
+}
+
+describe('mode: Shift+Tab until the footer shows the mode', () => {
+  test('from manual to plan: two presses, then ok', async () => {
+    const { sends, presses, written } = cycling('manual');
+    assert.deepEqual(await sends.mode(TERM, 'plan'), { ok: true });
+    assert.equal(presses(), 2);
+    assert.deepEqual(written, [SHIFT_TAB, SHIFT_TAB]);
+  });
+
+  test('the mode already on: ok, nothing written', async () => {
+    const { sends, written } = cycling('auto');
+    assert.deepEqual(await sends.mode(TERM, 'auto'), { ok: true });
+    assert.deepEqual(written, []);
+  });
+
+  test('out of dontAsk, which the cycle leaves for good', async () => {
+    const { sends, presses } = cycling('dontAsk', PLAIN);
+    assert.deepEqual(await sends.mode(TERM, 'acceptEdits'), { ok: true });
+    assert.equal(presses(), 2);
+  });
+
+  test('a mode the cycle does not reach for this launch: refused before the first press', async () => {
+    for (const [start, target] of [
+      ['acceptEdits', 'bypassPermissions'],
+      ['manual', 'dontAsk'],
+    ] as const) {
+      const { sends, written } = cycling(start, BYPASS);
+      assert.deepEqual(await sends.mode(TERM, target), {
+        ok: false,
+        kind: 'unreachable',
+        error: 'Shift+Tab does not reach that mode in this session; nothing was pressed',
+      });
+      assert.deepEqual(written, [], `${start} to ${target}`);
+    }
+  });
+
+  test('a mode the cycle should have but this Claude Code leaves out: once round, back where it was', async () => {
+    const { sends, presses, logs } = cycling('acceptEdits', ['manual', 'acceptEdits', 'plan']);
+    assert.deepEqual(await sends.mode(TERM, 'auto'), {
+      ok: false,
+      kind: 'not-in-cycle',
+      error: 'Shift+Tab does not reach that mode in this session; the mode is as it was',
+    });
+    assert.equal(presses(), 3);
+    assert.deepEqual(logs, [`mode ${TERM}: stopped (not-in-cycle)`]);
+  });
+
+  test('bypassPermissions in a cycle that has it, for a launch that allows it', async () => {
+    const { sends, presses } = cycling('auto', BYPASS, { launch: ALLOWS_BYPASS });
+    assert.deepEqual(await sends.mode(TERM, 'bypassPermissions'), { ok: true });
+    assert.equal(presses(), 4);
+  });
+
+  test('out of dontAsk, the pick never reached in MAX_PRESSES: refused with the mode on now', async () => {
+    const { sends, presses } = cycling('dontAsk', ['manual', 'acceptEdits', 'plan']);
+    assert.deepEqual(await sends.mode(TERM, 'auto'), {
+      ok: false,
+      kind: 'not-reached',
+      error: 'Shift+Tab did not reach that mode in this session; now the mode is plan',
+    });
+    assert.equal(presses(), MAX_PRESSES);
+  });
+
+  test('never more than MAX_PRESSES, even when every press shows another mode', async () => {
+    const shown: PermissionMode[] = ['plan', 'auto', 'dontAsk', 'plan', 'auto', 'dontAsk', 'plan'];
+    const { sends, written } = setup({
+      screens: [modeBox('manual')],
+      onWrite: () => [modeBox(shown.shift() ?? 'auto')],
+    });
+    const outcome = await sends.mode(TERM, 'acceptEdits');
+    assert.equal(outcome.ok === false && outcome.kind, 'not-reached');
+    assert.equal(written.length, MAX_PRESSES);
+  });
+
+  test('a stop partway names the mode it left on: stuck in bypassPermissions, a dialog over it', async () => {
+    const after = (second: ScreenRow[]) => {
+      let presses = 0;
+      return setup({
+        screens: [modeBox('plan')],
+        launch: ALLOWS_BYPASS,
+        onWrite: () => [++presses === 1 ? modeBox('bypassPermissions') : second],
+      });
+    };
+    const stuck = await after(modeBox('bypassPermissions')).sends.mode(TERM, 'auto');
+    assert.deepEqual(stuck, {
+      ok: false,
+      kind: 'stuck',
+      error:
+        'the mode did not change in time; look at the terminal; now the mode is bypass permissions',
+    });
+    const dialog = await after(DIALOG).sends.mode(TERM, 'auto');
+    assert.equal(dialog.ok === false && dialog.kind, 'dialog');
+    assert.match(dialog.ok ? '' : dialog.error, /; now the mode is bypass permissions$/);
+  });
+
+  test('a busy or waiting Claude, a draft, a dialog, a menu, shell mode: refused, nothing written', async () => {
+    const cases: [Options, string][] = [
+      [{ live: () => ({ status: 'busy' }), screens: [modeBox('manual')] }, 'busy'],
+      [{ live: () => ({ status: 'waiting' }), screens: [modeBox('manual')] }, 'waiting'],
+      [{ live: () => null, screens: [modeBox('manual')] }, 'no-status'],
+      [{ live: () => ({ status: null }), screens: [modeBox('manual')] }, 'no-state'],
+      [{ screens: [modeBox('manual', 'a draft')] }, 'draft'],
+      [{ screens: [DIALOG] }, 'dialog'],
+      [{ screens: [HISTORY] }, 'menu'],
+      [{ screens: [box('', '!')] }, 'shell'],
+      [{ screens: [box()] }, 'no-mode'],
+      [{ terminals: () => [terminal({ state: 'ended' })] }, 'not-running'],
+      [{ terminals: () => [terminal({ restarting: true })] }, 'restarting'],
+    ];
+    for (const [options, kind] of cases) {
+      const { sends, written } = setup(options);
+      const outcome = await sends.mode(TERM, 'plan');
+      assert.equal(outcome.ok === false && outcome.kind, kind, JSON.stringify(outcome));
+      assert.deepEqual(written, [], kind);
+    }
+  });
+
+  test('a press that changes nothing in time: stuck, after one press', async () => {
+    const { sends, written, waits } = setup({
+      screens: [modeBox('manual')],
+      onWrite: () => [modeBox('manual')],
+    });
+    const outcome = await sends.mode(TERM, 'plan');
+    assert.equal(outcome.ok === false && outcome.kind, 'stuck');
+    assert.deepEqual(written, [SHIFT_TAB]);
+    assert.ok(waits() >= SHOW_WAIT_MS / SHOW_POLL_MS - 1, `${waits()} waits`);
+  });
+
+  test('a dialog after a press (the warning of bypassPermissions): no more presses', async () => {
+    const { sends, written } = setup({
+      screens: [modeBox('plan')],
+      onWrite: () => [DIALOG],
+    });
+    const outcome = await sends.mode(TERM, 'auto');
+    assert.equal(outcome.ok === false && outcome.kind, 'dialog');
+    assert.deepEqual(written, [SHIFT_TAB]);
+  });
+
+  test('Claude turns busy, or another program holds the terminal, after a press: moved', async () => {
+    let busy = false;
+    const first = setup({
+      screens: [modeBox('manual')],
+      live: () => ({ status: busy ? 'busy' : 'idle' }),
+      onWrite: () => {
+        busy = true;
+        return [modeBox('acceptEdits')];
+      },
+    });
+    const outcome = await first.sends.mode(TERM, 'auto');
+    assert.deepEqual(outcome, {
+      ok: false,
+      kind: 'moved',
+      error:
+        'the terminal changed while the mode was set; look at the terminal; now the mode is accept edits',
+    });
+    assert.deepEqual(first.written, [SHIFT_TAB]);
+
+    let pid = 4242;
+    const second = setup({
+      screens: [modeBox('manual')],
+      terminals: () => [terminal({ program: { pid, procStart: 1 } })],
+      onWrite: () => {
+        pid = 9999;
+        return [modeBox('acceptEdits')];
+      },
+    });
+    const moved = await second.sends.mode(TERM, 'auto');
+    assert.deepEqual(moved, {
+      ok: false,
+      kind: 'moved',
+      error: 'the terminal changed while the mode was set; look at the terminal',
+    });
+    assert.deepEqual(second.written, [SHIFT_TAB]);
+  });
+});
+
+describe('whenIdle: the model change runs only while Claude is idle and the box is empty', () => {
+  test('an idle Claude, an empty box: the job runs with the session and the mode on now', async () => {
+    const { sends, written } = setup({ screens: [modeBox('plan')] });
+    const seen: unknown[] = [];
+    const ran = await sends.whenIdle(TERM, (idle) => {
+      seen.push(idle);
+      return Promise.resolve('restarted');
+    });
+    assert.deepEqual(ran, { ok: true, value: 'restarted' });
+    assert.deepEqual(seen, [{ sessionId: S1, mode: 'plan' }]);
+    assert.deepEqual(written, []);
+  });
+
+  test("a footer without a mode (the shortcuts panel, other words): refused with the mode's words, the job never runs", async () => {
+    let ran = false;
+    const outcome = await setup().sends.whenIdle(TERM, () => {
+      ran = true;
+      return Promise.resolve(null);
+    });
+    assert.deepEqual(outcome, {
+      ok: false,
+      kind: 'no-mode',
+      error: "the terminal does not show Claude's permission mode; look at it first",
+    });
+    assert.equal(ran, false);
+  });
+
+  test("Claude's state not known: its own refusal, not busy; the job never runs", async () => {
+    let ran = false;
+    const outcome = await setup({
+      screens: [modeBox('plan')],
+      live: () => ({ status: null }),
+    }).sends.whenIdle(TERM, () => {
+      ran = true;
+      return Promise.resolve(null);
+    });
+    assert.deepEqual(outcome, {
+      ok: false,
+      kind: 'no-state',
+      error: "Claude's state is not known now; change the model once it is idle",
+    });
+    assert.equal(ran, false);
+  });
+
+  test("a busy Claude, a draft, send's refusals: refused in plain words, the job never runs", async () => {
+    const cases: [Options, string, string][] = [
+      [
+        { live: () => ({ status: 'busy' }) },
+        'busy',
+        'Claude is working; change the model once it is idle',
+      ],
+      [{ screens: [box('mine')] }, 'draft', SEND_REFUSALS.draft],
+      [{ screens: [DIALOG] }, 'dialog', SEND_REFUSALS.dialog],
+      [{ live: () => ({ status: 'waiting' }) }, 'waiting', SEND_REFUSALS.waiting],
+      [
+        { terminals: () => [terminal({ restarting: true })] },
+        'restarting',
+        SEND_REFUSALS.restarting,
+      ],
+    ];
+    for (const [options, kind, error] of cases) {
+      let ran = false;
+      const outcome = await setup(options).sends.whenIdle(TERM, () => {
+        ran = true;
+        return Promise.resolve(null);
+      });
+      assert.deepEqual(outcome, { ok: false, kind, error }, kind);
+      assert.equal(ran, false, kind);
+    }
+  });
+});
+
+describe('liveMode and the queue', () => {
+  test('the mode of an input box; null under a dialog or without a mode', async () => {
+    assert.equal(await setup({ screens: [modeBox('plan')] }).sends.liveMode(TERM), 'plan');
+    assert.equal(await setup({ screens: [modeBox('plan', 'draft')] }).sends.liveMode(TERM), 'plan');
+    assert.equal(await setup({ screens: [DIALOG] }).sends.liveMode(TERM), null);
+    assert.equal(await setup({ screens: [box()] }).sends.liveMode(TERM), null);
+  });
+
+  test('a mode change and a send to one terminal never interleave', async () => {
+    const { sends, written } = cycling('manual');
+    const mode = sends.mode(TERM, 'plan');
+    const sent = sends.send(TERM, 'go');
+    assert.deepEqual(await Promise.all([mode, sent]), [{ ok: true }, { ok: true }]);
+    assert.deepEqual(written, [SHIFT_TAB, SHIFT_TAB, `${PASTE_START}go${PASTE_END}`, '\r']);
   });
 });

@@ -19,7 +19,9 @@ import { join } from 'node:path';
 
 import pkg from '../../package.json' with { type: 'json' };
 import { permissionHookGroup } from '../claude/hook-settings.ts';
+import { launchModel } from '../claude/launch.ts';
 import { liveStatusOf } from '../claude/live.ts';
+import { isModelAlias } from '../claude/new-choices.ts';
 import { procStartFromStat } from '../claude/procstat.ts';
 import { SkydeckError } from '../platform/errors.ts';
 import { isoFromNs } from '../platform/time.ts';
@@ -90,6 +92,7 @@ import {
 import type { RuntimeFiles, ServerJson } from './runtime.ts';
 import { createSeen } from './seen.ts';
 import { createSettings } from './settings.ts';
+import { createLiveModes } from './live-modes.ts';
 import { createSends } from './send.ts';
 import { createShells, ENDED_AT_ONCE_MS } from './shells.ts';
 import type { Seen } from './seen.ts';
@@ -873,11 +876,25 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       if (after === 'refresh') fill.refreshed();
       else if (after === 'parked' || !parkedSyncing) fill.run();
     };
+    /** The session's recorded launch, as the last tick's rows have it; null: none. */
+    const launchOf = (session: string): readonly string[] | null =>
+      tick?.rows().find((row) => row.id === session)?.session.launch ?? null;
     const sends = createSends({
       hub: created,
       clock,
       live: (sessionId) =>
         liveStatusOf(deck.platform.files, deck.platform.proc, deck.places.claudeHome, sessionId),
+      launch: launchOf,
+      log,
+    });
+    const liveModes = createLiveModes({
+      hub: created,
+      read: (term) => sends.liveMode(term),
+      watched: (session) => chats.watching(session),
+      launch: launchOf,
+      changed: () => {
+        pages.pushList();
+      },
       log,
     });
     const acting = createActions({
@@ -914,6 +931,9 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       },
       shells,
       sends,
+      modeChanged: (term) => {
+        liveModes.again(term);
+      },
       prompts,
     });
     // Plan C7, S2 8.2.6: what a terminal the server opens for a command or a restore starts at —
@@ -1028,7 +1048,16 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         newMode: deck.config.window.newMode,
         newModel: deck.config.window.newModel,
         favicon: assets.favicon(deck.config.window.icon),
-        terminals: message.terminals.map((term) => ({ ...term, ownsSize: false })),
+        terminals: message.terminals.map((term) => {
+          const liveMode = liveModes.payload(term.id);
+          const model = term.sessionId === null ? null : launchModel(launchOf(term.sessionId));
+          return {
+            ...term,
+            ownsSize: false,
+            ...(liveMode !== undefined && { liveMode }),
+            ...(isModelAlias(model) && { launchModel: model }),
+          };
+        }),
         // Issue #199: the sessions' shells, never rows or terminals of the list.
         shells: created.shells().map((shell) => ({
           id: shell.id,
@@ -1173,6 +1202,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         fillFreedNumbers('refresh'); // #189: before the freeze, which then keeps the rows there
         tookOpen(true); // F42: the kept order and the restore's order take Open; it never throws
         lookAtPrompts();
+        liveModes.look();
         // S2 8.2.10: after the refresh's ingest, so a start still in the spool keeps its copy.
         if (ready) launchSettings.sweep(new Set(created.list().map((term) => term.id)));
       },

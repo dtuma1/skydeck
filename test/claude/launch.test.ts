@@ -15,6 +15,9 @@ import {
   sessionPickingFlags,
   storableArgv,
   unknownFlags,
+  launchModel,
+  launchAllowsBypass,
+  modelRestartFlags,
   withNewChoices,
 } from '../../src/claude/launch.ts';
 import type { FoundFlag, ParsedArg } from '../../src/claude/launch.ts';
@@ -1891,4 +1894,73 @@ test('the picked mode and model are recorded as other flags are, and a resume pa
       '--verbose',
     ],
   );
+});
+
+test('launchModel: the last --model of a launch, alone or as --model=value; null without one', () => {
+  assert.equal(launchModel(['claude', '--model', 'opus', '--verbose']), 'opus');
+  assert.equal(launchModel(['claude', '--model=haiku', '--model', 'sonnet']), 'sonnet');
+  assert.equal(launchModel(['claude', '--append-system-prompt', '--model']), null);
+  assert.equal(launchModel(['claude', '--verbose']), null);
+  assert.equal(launchModel(null), null);
+});
+
+test("modelRestartFlags: the recorded flags without their --model and mode flags, then the new model and the footer's mode", () => {
+  const launch = ['claude', '--model', 'opus', '--add-dir', '/a b', '--model=haiku', 'a prompt'];
+  assert.deepEqual(modelRestartFlags(launch, 'sonnet', 'manual'), [
+    '--add-dir',
+    '/a b',
+    '--model',
+    'sonnet',
+    '--permission-mode',
+    'manual',
+  ]);
+  assert.deepEqual(
+    modelRestartFlags(['claude', '--permission-mode', 'plan', '--verbose'], 'opus', 'acceptEdits'),
+    ['--verbose', '--model', 'opus', '--permission-mode', 'acceptEdits'],
+  );
+  assert.deepEqual(modelRestartFlags(['claude', '--permission-mode=plan'], 'opus', 'auto'), [
+    '--model',
+    'opus',
+    '--permission-mode',
+    'auto',
+  ]);
+  assert.deepEqual(modelRestartFlags(null, 'haiku', 'manual'), [
+    '--model',
+    'haiku',
+    '--permission-mode',
+    'manual',
+  ]);
+});
+
+test('modelRestartFlags: a launch that let the cycle reach bypassPermissions keeps it reachable', () => {
+  for (const launch of [
+    ['claude', '--dangerously-skip-permissions'],
+    ['claude', '--permission-mode', 'bypassPermissions'],
+    ['claude', '--allow-dangerously-skip-permissions'],
+  ]) {
+    assert.deepEqual(
+      modelRestartFlags(launch, 'opus', 'plan'),
+      ['--allow-dangerously-skip-permissions', '--model', 'opus', '--permission-mode', 'plan'],
+      launch.join(' '),
+    );
+  }
+});
+
+test("launchAllowsBypass: a bypass flag, not a bypass flag's words as another flag's value", () => {
+  assert.equal(launchAllowsBypass(['claude', '--dangerously-skip-permissions']), true);
+  assert.equal(launchAllowsBypass(['claude', '--permission-mode=bypassPermissions']), true);
+  assert.equal(launchAllowsBypass(['claude', '--permission-mode', 'plan']), false);
+  const last = ['claude', '--permission-mode', 'bypassPermissions', '--permission-mode', 'plan'];
+  assert.equal(launchAllowsBypass(last), false, 'Claude Code takes the last --permission-mode');
+  assert.equal(launchAllowsBypass(null), false);
+  const quoted = ['claude', '--append-system-prompt', '--dangerously-skip-permissions'];
+  assert.equal(launchAllowsBypass(quoted), false);
+  assert.deepEqual(modelRestartFlags(quoted, 'opus', 'plan'), [
+    '--append-system-prompt',
+    '--dangerously-skip-permissions',
+    '--model',
+    'opus',
+    '--permission-mode',
+    'plan',
+  ]);
 });

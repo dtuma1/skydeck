@@ -174,7 +174,11 @@ export interface ResizeMessage {
  *
  *  Fork plan unit 3 (S2 12.6): `send` types the prompt `text` (at most 64 KiB) into the window's
  *  terminal `term`: only into Claude Code's empty input box, the text as a paste, and Enter only
- *  once the box shows it (src/window/send.ts); the text is never stored or logged.
+ *  once the box shows it (src/window/send.ts); the text is never stored or logged. `mode` presses
+ *  Shift+Tab in that terminal until Claude Code's footer shows `mode`, only into the empty box of
+ *  an idle Claude; `model` restarts the session `term` holds with `--model <model>` and the mode
+ *  its footer shows (as `restart` does, the flags made from the recorded launch), only while
+ *  Claude is idle and the box is empty.
  *
  *  F30: `end-session` is the dialog's `End session and mark done` for the session `sessionId`
  *  that the window's terminal `term` holds: the server marks it done and hangs its program up
@@ -292,6 +296,8 @@ export type ActMessage =
     }
   | { t: 'act'; id: number; kind: 'restart'; term: string; sessionId: string; flags?: string }
   | { t: 'act'; id: number; kind: 'send'; term: string; text: string }
+  | { t: 'act'; id: number; kind: 'mode'; term: string; mode: PermissionMode }
+  | { t: 'act'; id: number; kind: 'model'; term: string; model: ModelAlias }
   | {
       t: 'act';
       id: number;
@@ -543,6 +549,12 @@ export interface TerminalPayload {
   /** Issue #166: present (true) only while a restart holds it — it ends its program and opens the
    *  session's next terminal: the page shows its screen without the ended bar meanwhile. */
   restarting?: true;
+  /** S2 12.6: the permission mode its Claude Code's footer showed last (null: none read yet) and
+   *  the modes Shift+Tab reaches, read while a page watches the session's chat. Absent: not read. */
+  liveMode?: { mode: PermissionMode | null; modes: PermissionMode[] };
+  /** S2 12.6: the alias of the last `--model` of its session's recorded launch, when it is one the
+   *  composer offers. Absent: none, or another model. */
+  launchModel?: ModelAlias;
 }
 /** Issue #199 (S2 7.10): a session's shell, the second kind of terminal: never a row, a number or
  *  a session. `of` is the session terminal (`TerminalPayload.id`) it belongs to now; its stream is
@@ -1441,6 +1453,8 @@ const ACTS: Readonly<Record<string, Check>> = {
     'flags',
   ]),
   send: object({ t: ANY, id: COUNT, kind: ANY, term: TERM, text: PROMPT }),
+  mode: object({ t: ANY, id: COUNT, kind: ANY, term: TERM, mode: oneOf(...PERMISSION_MODES) }),
+  model: object({ t: ANY, id: COUNT, kind: ANY, term: TERM, model: oneOf(...MODEL_ALIASES) }),
   // The fork's answer panel (S2 8.2.10): a held prompt of a session, and the page's decision.
   answer: object({
     t: ANY,
