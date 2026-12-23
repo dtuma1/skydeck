@@ -96,7 +96,7 @@ import { serverNow } from './format.js';
 import { createHelp } from './help.js';
 import { cancels, listKey, switcherKey, windowChord } from './keys.js';
 import { createList } from './list.js';
-import { holdsNoSession } from './list-text.js';
+import { holdsNoSession, storedUnfolded } from './list-text.js';
 import { createListWidth } from './list-width.js';
 import { newFormDefaults } from './new-form-text.js';
 import { createNotifications } from './notify.js';
@@ -238,7 +238,7 @@ const state = {
   mru: [],
   view: {
     filter: '',
-    unfolded: /** @type {string[]} */ ([]),
+    unfolded: storedUnfolded(),
     showDone: false,
     chips: /** @type {SearchChip[]} */ ([]),
     closed: /** @type {ClosedBlock[]} */ ([]),
@@ -597,8 +597,9 @@ const tour = createTour(dom.tour, { closed: () => tourClosed() });
 // refit, and the server hears of it only as of a window resize (`resize`, `focus`).
 createListWidth(byId('list-handle'), { list: dom.listZone, blocked: () => modal() });
 // Stage B (B15): a click on a notification passes the gate of a window chord, then selects. A
-// session this page's list does not show (its filter, the folded Earlier) and that has no terminal
-// of the window is not selected (ruled on review 2): the pane would be empty, and a focused page's
+// session this page's list does not show (its filter, a fold) and that has no terminal of the
+// window is not selected (ruled on review 2), unless a folded section names it in `needYouIds`:
+// that section unfolds first. the pane would be empty, and a focused page's
 // selection is seen after 1.5 s (S2 12.4), which would clear a mark of a session never shown. One
 // that a closed block hides is selected (F3, G5): `needYou.order` holds it — it holds the rows the
 // list shows and those closed blocks hide, never one a filter, the fold or done hidden leaves out —,
@@ -611,9 +612,15 @@ const notifications = createNotifications(dom.notifyOn, {
       return;
     }
     const inBlock = state.list?.needYou?.order?.includes(id) ?? false;
-    if (rowOf(id) === undefined && !hasTerminal(id) && !inBlock) {
+    const folded = state.list?.sections.find(
+      (section) => section.folded && (section.needYouIds ?? []).includes(id),
+    );
+    if (rowOf(id) === undefined && !hasTerminal(id) && !inBlock && folded === undefined) {
       say('that session is hidden by the filter, the fold or a closed block');
       return;
+    }
+    if (folded !== undefined) {
+      list.reveal([folded.name === 'week' ? 'week-folded' : 'folded']);
     }
     select(id, 'chord');
   },

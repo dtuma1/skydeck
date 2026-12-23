@@ -75,7 +75,7 @@ function input(over: Partial<Omit<ViewInput, 'view'>> & { view?: View }): ViewIn
     selected: null,
     nowNs: NOW,
     ...over,
-    view: { filter: '', unfolded: [], showDone: false, selected: null, ...over.view },
+    view: { filter: '', unfolded: ['week'], showDone: false, selected: null, ...over.view },
   };
 }
 
@@ -296,7 +296,7 @@ describe('C2: under chips alone the sections keep their fold and the blocks form
   });
 
   test('unfolded by the view, Earlier stays unfolded under a chip; setting or clearing one moves no fold', () => {
-    for (const unfolded of [[], ['earlier']]) {
+    for (const unfolded of [['week'], ['week', 'earlier']]) {
       for (const chips of [
         [],
         ['note'],
@@ -305,10 +305,12 @@ describe('C2: under chips alone the sections keep their fold and the blocks form
         ['running'],
       ] as SearchChip[][]) {
         const message = blocks({ unfolded, chips });
-        assert.equal(section(message, 'earlier').folded, unfolded.length === 0, `${chips.join()}`);
+        assert.equal(section(message, 'earlier').folded, unfolded.length === 1, `${chips.join()}`);
       }
     }
-    assert.deepEqual(ids(blocks({ unfolded: ['earlier'], chips: ['note'] }), 'earlier'), [S6]);
+    assert.deepEqual(ids(blocks({ unfolded: ['week', 'earlier'], chips: ['note'] }), 'earlier'), [
+      S6,
+    ]);
   });
 
   test('a closed block stays closed under a chip, its caption counting the rows that remain', () => {
@@ -326,7 +328,7 @@ describe('C2: under chips alone the sections keep their fold and the blocks form
     // With Show done the done one is back in the block; with Done it is the only one: no block.
     const shown = blocks({ closed, chips: ['note'], showDone: true });
     assert.equal(section(shown, 'week').closedStacks[0]?.size, 4);
-    const done = blocks({ closed, chips: ['done'], unfolded: ['earlier'] });
+    const done = blocks({ closed, chips: ['done'], unfolded: ['week', 'earlier'] });
     assert.deepEqual(section(done, 'week').closedStacks, []);
     assert.deepEqual(ids(done, 'week'), [S4]);
     assert.equal(section(done, 'week').rows[0]?.stack, null);
@@ -448,7 +450,7 @@ describe("C5: the switcher's hiddenBy follows the new rule", () => {
       [S3]: ['folded'],
       [S4]: ['done', 'folded'],
     });
-    assert.deepEqual(hidden({ chips: ['note'], showDone: true, unfolded: ['earlier'] }), {
+    assert.deepEqual(hidden({ chips: ['note'], showDone: true, unfolded: ['week', 'earlier'] }), {
       [S1]: ['filter'],
       [S2]: [],
       [S3]: [],

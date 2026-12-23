@@ -77,7 +77,7 @@ function input(
     selected: null,
     nowNs: NOW,
     ...over,
-    view: { filter: '', unfolded: [], showDone: false, selected: null, ...over.view },
+    view: { filter: '', unfolded: ['week'], showDone: false, selected: null, ...over.view },
   };
 }
 
@@ -141,7 +141,7 @@ test('buildListMessage: the message survives JSON unchanged (no bigint anywhere)
     input({
       rows: rows([running(S1), ds({ id: S2, lastActivityNs: NOW - 30n * DAY })]),
       terminals: [term(1, { expectedSessionId: S1, slot: 1 })],
-      view: { unfolded: ['earlier'] },
+      view: { unfolded: ['week', 'earlier'] },
     }),
   );
   assert.deepEqual(JSON.parse(JSON.stringify(message)), message);
@@ -229,7 +229,7 @@ test('sections: Earlier unfolded when the view names it, the most recent first',
         ds({ id: S2, lastActivityNs: NOW - 90n * DAY }),
         ds({ id: S3, lastActivityNs: NOW - 20n * DAY }),
       ]),
-      view: { unfolded: ['earlier'] },
+      view: { unfolded: ['week', 'earlier'] },
     }),
   );
   const earlier = section(message, 'earlier');
@@ -238,12 +238,16 @@ test('sections: Earlier unfolded when the view names it, the most recent first',
   assert.deepEqual(ids(message, 'earlier'), [S1, S3, S2]);
 });
 
-test('sections: Open and Recent are never folded', () => {
-  const message = buildListMessage(
-    input({ rows: rows([running(S1), ds({ id: S2 })]), view: { unfolded: [] } }),
-  );
-  assert.equal(section(message, 'open').folded, false);
-  assert.equal(section(message, 'week').folded, false);
+test('sections: Open is never folded; Recent is folded unless the view names it', () => {
+  const list = rows([running(S1), ds({ id: S2 })]);
+  const folded = buildListMessage(input({ rows: list, view: { unfolded: [] } }));
+  assert.equal(section(folded, 'open').folded, false);
+  assert.equal(section(folded, 'week').folded, true);
+  assert.equal(section(folded, 'week').count, 1);
+  assert.deepEqual(ids(folded, 'week'), []);
+  const open = buildListMessage(input({ rows: list, view: { unfolded: ['week'] } }));
+  assert.equal(section(open, 'week').folded, false);
+  assert.deepEqual(ids(open, 'week'), [S2]);
 });
 
 test('sections: rows active at the same time are ordered by id', () => {
@@ -474,7 +478,7 @@ test('F43: a row under Recent or Earlier shows no number, also when its terminal
         }),
         term(4, { expectedSessionId: S4, slot: 4 }),
       ],
-      view: { unfolded: ['earlier'] },
+      view: { unfolded: ['week', 'earlier'] },
     }),
   );
   assert.deepEqual(ids(message, 'open'), [S4]);
@@ -850,7 +854,7 @@ test('done: showDone lists them in their sections, and nothing is hidden', () =>
         ds({ id: S2, hidden: true, doneAtNs: T0, lastActivityNs: NOW - 30n * DAY }),
         ds({ id: S3, lastActivityNs: NOW - SEC }),
       ]),
-      view: { showDone: true, unfolded: ['earlier'] },
+      view: { showDone: true, unfolded: ['week', 'earlier'] },
     }),
   );
   assert.deepEqual(ids(message, 'week'), [S1, S3]);
@@ -1348,14 +1352,14 @@ function attentionWorld(): { list: ReturnType<typeof rows>; facts: AttentionFact
 
 test('attention: without ViewInput.attention no row needs you and needYou is empty', () => {
   const { list } = attentionWorld();
-  const message = buildListMessage(input({ rows: list, view: { unfolded: ['earlier'] } }));
+  const message = buildListMessage(input({ rows: list, view: { unfolded: ['week', 'earlier'] } }));
   for (const row of message.sections.flatMap((s) => s.rows)) {
     assert.equal(row.attention, null, row.id);
   }
   assert.deepEqual(message.needYou, { count: 0, order: [] });
   assert.deepEqual(
     buildListMessage(
-      input({ rows: list, view: { unfolded: ['earlier'] }, attention: NO_ATTENTION }),
+      input({ rows: list, view: { unfolded: ['week', 'earlier'] }, attention: NO_ATTENTION }),
     ),
     message,
   );
@@ -1364,7 +1368,7 @@ test('attention: without ViewInput.attention no row needs you and needYou is emp
 test("attention: each row's attention is attentionOf over the facts", () => {
   const { list, facts } = attentionWorld();
   const message = buildListMessage(
-    input({ rows: list, attention: facts, view: { unfolded: ['earlier'] } }),
+    input({ rows: list, attention: facts, view: { unfolded: ['week', 'earlier'] } }),
   );
   for (const row of list.filter((r) => !r.done)) {
     assert.deepEqual(rowIn(message, row.id).attention, attentionOf(row, facts), row.id);
@@ -1418,7 +1422,7 @@ test("needYou.order: the rows this page shows that need you, in B6's order", () 
   const folded = buildListMessage(input({ rows: list, attention: facts }));
   assert.deepEqual(folded.needYou.order, [S1, S2, S3]);
   const unfolded = buildListMessage(
-    input({ rows: list, attention: facts, view: { unfolded: ['earlier'] } }),
+    input({ rows: list, attention: facts, view: { unfolded: ['week', 'earlier'] } }),
   );
   assert.deepEqual(unfolded.needYou.order, [S1, S5, S2, S3]);
   // A filter leaves out what it does not match, and unfolds Earlier (S2 12.8).
@@ -1428,6 +1432,29 @@ test("needYou.order: the rows this page shows that need you, in B6's order", () 
     input({ rows: list, attention: facts, view: { filter: 'epsilon' } }),
   );
   assert.deepEqual(epsilon.needYou.order, [S5]);
+});
+
+test('needYou on a folded section: how many of its rows need you; absent while open or none', () => {
+  const { list, facts } = attentionWorld();
+  const folded = buildListMessage(input({ rows: list, attention: facts, view: { unfolded: [] } }));
+  const needs = Object.fromEntries(
+    folded.sections.map((one) => [one.name, one.needYouIds?.length]),
+  );
+  assert.ok((needs['week'] ?? 0) > 0, 'Recent folded with rows that need you');
+  assert.equal(needs['earlier'], 1);
+  assert.equal(needs['open'], undefined);
+  assert.equal(
+    folded.needYou.count,
+    folded.needYou.order.length + (needs['week'] ?? 0) + (needs['earlier'] ?? 0),
+    'every row that needs you is in the order or on a folded band',
+  );
+  const open = buildListMessage(
+    input({ rows: list, attention: facts, view: { unfolded: ['week', 'earlier'] } }),
+  );
+  assert.deepEqual(
+    open.sections.map((one) => one.needYouIds),
+    open.sections.map(() => undefined),
+  );
 });
 
 test('counts: a row that needs you is counted in needYou.count and in no field of counts', () => {
@@ -1520,7 +1547,7 @@ test('selectedRow: a selected session in a folded Earlier — the row Earlier ca
   const folded = buildListMessage(input({ rows: list, view: { selected: S1 } }));
   assert.deepEqual(section(folded, 'earlier').rows, []);
   const unfolded = buildListMessage(
-    input({ rows: list, view: { selected: S1, unfolded: ['earlier'] } }),
+    input({ rows: list, view: { selected: S1, unfolded: ['week', 'earlier'] } }),
   );
   assert.ok(folded.selectedRow);
   assert.deepEqual(folded.selectedRow, rowIn(unfolded, S1));

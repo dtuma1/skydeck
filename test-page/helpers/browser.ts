@@ -11,6 +11,7 @@ import { chromium } from 'playwright';
 import type { Browser, BrowserContext, BrowserContextOptions, Page } from 'playwright';
 
 import { sandbox } from '../../test/helpers/sandbox.ts';
+import { UNFOLDED_KEY } from '../../web/list-text.js';
 import { TOUR_KEY, TOUR_SEEN } from '../../web/tour-text.js';
 
 /** What the page suite fails with when the pinned Playwright's Chromium is not installed (S2 17.5). */
@@ -149,12 +150,15 @@ export function tourSeen({ key, value }: { key: string; value: string }): void {
 export async function newContext(
   chromium: Browser,
   options: BrowserContextOptions = {},
-  { tour = false }: { tour?: boolean } = {},
+  { tour = false, folded = false }: { tour?: boolean; folded?: boolean } = {},
 ): Promise<BrowserContext> {
   const context = await chromium.newContext({ timezoneId: 'UTC', locale: 'en-US', ...options });
   await context.addInitScript(inertNotification, NOTIFICATION_DOUBLE);
   if (!tour) {
     await context.addInitScript(tourSeen, { key: TOUR_KEY, value: TOUR_SEEN });
+  }
+  if (!folded) {
+    await context.addInitScript(tourSeen, { key: UNFOLDED_KEY, value: 'week' });
   }
   return context;
 }
@@ -163,7 +167,7 @@ export async function newContext(
 export async function newPage(
   t: TestContext,
   chromium: Browser,
-  more: { tour?: boolean } = {},
+  more: { tour?: boolean; folded?: boolean } = {},
 ): Promise<Page> {
   const context = await newContext(chromium, {}, more);
   t.after(() => context.close());

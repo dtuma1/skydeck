@@ -134,7 +134,10 @@ interface AttentionWorld {
   /** Every message the page sent after its `start` but pings, in order. */
   sent: Row[];
   /** The lists from now on: `lists(view)` for the page's last `view`; sent now unless `send` is false. */
-  set(lists: (view: { filter: string; selected: string | null }) => Row, send?: boolean): void;
+  set(
+    lists: (view: { filter: string; selected: string | null; unfolded: string[] }) => Row,
+    send?: boolean,
+  ): void;
   /** Sends `message` on the connection the page uses now. */
   send(message: Row): void;
 }
@@ -150,7 +153,7 @@ let worldSeed = 90;
 async function attentionWorld(
   t: TestContext,
   chromium: Browser,
-  first: (view: { filter: string; selected: string | null }) => Row,
+  first: (view: { filter: string; selected: string | null; unfolded: string[] }) => Row,
   before?: (page: Page) => Promise<void>,
 ): Promise<AttentionWorld> {
   const page = await newPage(t, chromium);
@@ -159,7 +162,7 @@ async function attentionWorld(
   const secret = new Uint8Array(32).fill(worldSeed++);
   const sent: Row[] = [];
   let lists = first;
-  let view = { filter: '', selected: null as string | null };
+  let view = { filter: '', selected: null as string | null, unfolded: [] as string[] };
   const standin = await standinServer(t, {
     socket: honest(secret, {
       open: (conn, message) => {
@@ -168,6 +171,7 @@ async function attentionWorld(
           view = {
             filter: typeof message['filter'] === 'string' ? message['filter'] : '',
             selected: (message['selected'] as string | null) ?? null,
+            unfolded: Array.isArray(message['unfolded']) ? (message['unfolded'] as string[]) : [],
           };
           conn.send(lists(view));
         } else if (message['t'] === 'attach') {
@@ -737,6 +741,37 @@ test('attention in the page', async (t) => {
         (r) => r.closed.includes(made) && r.closed.includes(made + 1),
         'both closed by a list without needYou',
       );
+      assert.deepEqual(w.problems, []);
+    },
+  );
+
+  await t.test(
+    'a click on the notification of a session in a folded Recent unfolds Recent and selects it',
+    async (t) => {
+      const lists = (view: { unfolded: string[] }): Row => {
+        const list = threeNeed({ filter: '', selected: null });
+        const sections = list['sections'] as Row[];
+        const week = sections.find((section) => section['name'] === 'week');
+        if (week !== undefined && !view.unfolded.includes('week')) {
+          Object.assign(week, { folded: true, rows: [], needYouIds: [S2] });
+          list['needYou'] = { count: 3, order: [S1, S3] };
+        }
+        return list;
+      };
+      const w = await attentionWorld(t, chromium, lists, async (page) => {
+        await page.addInitScript(() => localStorage.removeItem('skydeck-unfolded'));
+        await notificationDouble(page, 'granted');
+      });
+      await titleIs(w.page, '(3) skydeck');
+      await w.page.waitForSelector('#list .list-section[data-section="week"][data-folded="true"]');
+      await pageFocus(w.page, false);
+      w.send({ t: 'notify', sessionId: S2, title: 'beta', reason: 'ended', detail: null });
+      await recorded(w.page, (r) => r.made.length === 1, 'one notification');
+      await clickNotification(w.page, 0);
+      await w.page.waitForSelector(`#list [data-id="${S2}"]`, { timeout: PAGE_WAIT_MS });
+      await w.page.waitForSelector(`#list [data-id="${S2}"][data-selected="true"]`, {
+        timeout: PAGE_WAIT_MS,
+      });
       assert.deepEqual(w.problems, []);
     },
   );

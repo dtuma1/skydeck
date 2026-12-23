@@ -81,7 +81,7 @@ export interface PingMessage {
   t: 'ping';
   n: number;
 }
-/** `unfolded`: section names ('earlier'), each once. `selected`: a session id (lower-case UUID) or
+/** `unfolded`: section names ('week', 'earlier'), each once. `selected`: a session id (lower-case UUID) or
  *  null. Stage E's fields (plan E 2.3) are each optional: absent `chips` is none, absent `closed`
  *  is no block closed (E6 as ruled 2026-11-16: every block open), absent `switcher` is closed. */
 export interface ViewMessage {
@@ -533,6 +533,8 @@ export interface SectionPayload {
    *  has a typed search (F35: `searching`; chips alone keep them), and when it has none. Always
    *  sent. */
   closedStacks: ClosedStackPayload[];
+  /** While folded, the ids of its rows that need you; absent is none. */
+  needYouIds?: string[];
 }
 /** `state`: a TerminalState of 2.5 (`reconnecting` shows S2 7.8's bar); `notReported`: S2 7.5's "started, not reported". */
 export interface TerminalPayload {
@@ -765,8 +767,9 @@ export type SwitchRank = 'need' | 'open' | 'parked' | 'not-running' | 'done';
  *  `filter` — its words or chips do not match the row; `done` — the row is done and not open and
  *  the view shows no done sessions once the filter is cleared, or (F35) while chips alone match it
  *  but `done` is not one of them; `folded` — the row is in Earlier and Earlier is folded once the
- *  filter is cleared (F35: under chips alone too). [] when the list shows the row. */
-export type HiddenBy = 'filter' | 'done' | 'folded';
+ *  filter is cleared (F35: under chips alone too); `week-folded` — the same for Recent. [] when
+ *  the list shows the row. */
+export type HiddenBy = 'filter' | 'done' | 'folded' | 'week-folded';
 export interface SwitchItem {
   rank: SwitchRank;
   row: RowPayload;

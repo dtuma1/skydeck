@@ -181,6 +181,9 @@ async function inWindow(
   }
   l.d.resumable(S1);
   l.d.resumable(S2);
+  const week = l.page.locator('#list .list-section[data-section="week"]');
+  await week.waitFor();
+  if ((await week.getAttribute('data-folded')) === 'true') await week.click();
   const term = await resumeHere(l.page, S1);
   await untilScreen(l.page, promptOf(S1));
   await until(

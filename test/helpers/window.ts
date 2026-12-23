@@ -528,7 +528,7 @@ export async function connectTestPage(
       theme: options.theme ?? { fg: '#ffffff', bg: '#000000' },
     }),
   );
-  const emptyView = { filter: '', unfolded: [], showDone: false, selected: null };
+  const emptyView = { filter: '', unfolded: ['week'], showDone: false, selected: null };
   const page: TestPage = {
     ws,
     welcome,

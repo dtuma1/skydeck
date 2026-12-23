@@ -494,6 +494,44 @@ export function rowText(row, nowNs, terminal) {
 
 // --- sections, the footer, the counts (S2 12.1) -------------------------------------------------
 
+/** The sections that fold as a whole (S2 12.1), in the list's order. */
+export const FOLDS = /** @type {const} */ (['week', 'earlier']);
+
+/** The page's localStorage key of the sections the user unfolded. */
+export const UNFOLDED_KEY = 'skydeck-unfolded';
+
+/**
+ * The folding sections a stored value names, in the list's order; [] for null or anything else.
+ * @param {string | null} stored
+ * @returns {string[]}
+ */
+export function parseUnfolded(stored) {
+  const names = (stored ?? '').split(',');
+  return FOLDS.filter((name) => names.includes(name));
+}
+
+/** The sections the user unfolded, as the page's localStorage keeps them; [] without storage. */
+export function storedUnfolded() {
+  try {
+    return parseUnfolded(localStorage.getItem(UNFOLDED_KEY));
+  } catch {
+    return [];
+  }
+}
+
+/** @param {string[]} names */
+export function storeUnfolded(names) {
+  try {
+    if (names.length === 0) {
+      localStorage.removeItem(UNFOLDED_KEY);
+    } else {
+      localStorage.setItem(UNFOLDED_KEY, names.join(','));
+    }
+  } catch {
+    return;
+  }
+}
+
 // The section with the key `week` (the key of the protocol and the code, S2 12.1) is titled
 // Recent, and its header's tooltip says what it holds exactly: a rolling 7 days, not the calendar
 // week (F5).

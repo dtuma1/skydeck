@@ -111,7 +111,7 @@ function input(
     selected: null,
     nowNs: NOW,
     ...over,
-    view: { filter: '', unfolded: [], showDone: false, selected: null, ...over.view },
+    view: { filter: '', unfolded: ['week'], showDone: false, selected: null, ...over.view },
   };
 }
 
@@ -284,7 +284,7 @@ test("done: without a filter or a chip, stage A's rule — hidden, counted in do
   assert.deepEqual(allIds(blank), [S1]);
   assert.equal(blank.doneHidden, 2);
   const shown = buildListMessage(
-    input({ rows: list, view: { showDone: true, unfolded: ['earlier'] } }),
+    input({ rows: list, view: { showDone: true, unfolded: ['week', 'earlier'] } }),
   );
   assert.deepEqual(allIds(shown), [S1, S2, S3]);
   assert.equal(shown.doneHidden, 0);
@@ -401,14 +401,14 @@ test('chips: `running` keeps the rows in Open — in the window, elsewhere, star
 test('chips: `open-pr` keeps the rows with a pull request not known to be merged or closed', () => {
   // Earlier unfolded by the view: a chip unfolds nothing (F35).
   const message = buildListMessage(
-    input({ ...chipWorld(), view: { chips: ['open-pr'], unfolded: ['earlier'] } }),
+    input({ ...chipWorld(), view: { chips: ['open-pr'], unfolded: ['week', 'earlier'] } }),
   );
   assert.deepEqual(allIds(message), [S3, S5]);
 });
 
 test('chips: `note` keeps the rows with a note', () => {
   const message = buildListMessage(
-    input({ ...chipWorld(), view: { chips: ['note'], unfolded: ['earlier'] } }),
+    input({ ...chipWorld(), view: { chips: ['note'], unfolded: ['week', 'earlier'] } }),
   );
   assert.deepEqual(allIds(message), [S2, S4, S5]);
 });
@@ -416,7 +416,7 @@ test('chips: `note` keeps the rows with a note', () => {
 test('chips: two together, and with a word — every chip and every word must hold', () => {
   const world = chipWorld();
   const build = (view: Partial<ViewInput['view']>) =>
-    allIds(buildListMessage(input({ ...world, view: { unfolded: ['earlier'], ...view } })));
+    allIds(buildListMessage(input({ ...world, view: { unfolded: ['week', 'earlier'], ...view } })));
   assert.deepEqual(build({ chips: ['note', 'open-pr'] }), [S5]);
   assert.deepEqual(build({ chips: ['note', 'running'] }), [S2]);
   assert.deepEqual(build({ chips: ['running', 'note'], filter: 'beta' }), [S2]);
@@ -431,7 +431,7 @@ test('chips: a chip folds and unfolds nothing (F35): Earlier stays as the view h
   assert.equal(section(message, 'earlier').count, 1);
   assert.deepEqual(ids(message, 'earlier'), []);
   const unfolded = buildListMessage(
-    input({ ...chipWorld(), view: { chips: ['note'], unfolded: ['earlier'] } }),
+    input({ ...chipWorld(), view: { chips: ['note'], unfolded: ['week', 'earlier'] } }),
   );
   assert.equal(section(unfolded, 'earlier').folded, false);
   assert.deepEqual(ids(unfolded, 'earlier'), [S5]);
@@ -525,12 +525,14 @@ test('blocks: every section carries `closedStacks`: [] with nothing closed, whil
       ['earlier', []],
     ],
   );
-  const unfolded = buildListMessage(input({ rows: list, view: { closed, unfolded: ['earlier'] } }));
+  const unfolded = buildListMessage(
+    input({ rows: list, view: { closed, unfolded: ['week', 'earlier'] } }),
+  );
   assert.deepEqual(captions(unfolded, 'earlier'), [
     { group: 'ORB-1', size: 2, needYou: 0, head: S1, at: 0 },
   ]);
   const filtering = buildListMessage(
-    input({ rows: list, view: { closed, unfolded: ['earlier'], filter: 'orb' } }),
+    input({ rows: list, view: { closed, unfolded: ['week', 'earlier'], filter: 'orb' } }),
   );
   assert.deepEqual(ids(filtering, 'earlier'), [S1, S2]);
   assert.deepEqual(captions(filtering, 'earlier'), []);
@@ -553,7 +555,9 @@ test('blocks: a group in two sections is two blocks, each closed on its own (G1)
     [S6, { pid: 9006, tty: null }],
   ]);
   const build = (closed?: ClosedBlock[]) =>
-    buildListMessage(input({ rows: list, elsewhere, view: { closed, unfolded: ['earlier'] } }));
+    buildListMessage(
+      input({ rows: list, elsewhere, view: { closed, unfolded: ['week', 'earlier'] } }),
+    );
   const open = build();
   assert.deepEqual(ids(open, 'open'), [S5, S6]);
   assert.deepEqual(ids(open, 'week'), [S1, S2]);
@@ -1009,10 +1013,21 @@ test("switcher: each item's hiddenBy says what this page's list would have to ch
   // A done row the filter matches is listed while filtering; so is a match in Earlier.
   assert.deepEqual(hidden({ filter: 'zeta' })[S6], []);
   assert.deepEqual(hidden({ filter: 'delta' })[S4], []);
+  assert.deepEqual(hidden({ unfolded: [] }), {
+    [S1]: [],
+    [S2]: [],
+    [S3]: ['week-folded'],
+    [S4]: ['done', 'week-folded'],
+    [S5]: ['folded'],
+    [S6]: ['done', 'folded'],
+  });
   // Earlier unfolded by the view: no `folded`; done shown: no `done`.
-  assert.deepEqual(hidden({ filter: 'gamma', unfolded: ['earlier'] })[S6], ['filter', 'done']);
+  assert.deepEqual(hidden({ filter: 'gamma', unfolded: ['week', 'earlier'] })[S6], [
+    'filter',
+    'done',
+  ]);
   assert.deepEqual(hidden({ showDone: true })[S6], ['folded']);
-  assert.deepEqual(hidden({ showDone: true, unfolded: ['earlier'] }), {
+  assert.deepEqual(hidden({ showDone: true, unfolded: ['week', 'earlier'] }), {
     [S1]: [],
     [S2]: [],
     [S3]: [],

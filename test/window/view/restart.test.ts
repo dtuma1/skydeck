@@ -61,7 +61,7 @@ function input(over: Partial<Omit<ViewInput, 'view'>>): ViewInput {
     selected: null,
     nowNs: T0,
     ...over,
-    view: { filter: '', unfolded: [], showDone: false, selected: null },
+    view: { filter: '', unfolded: ['week'], showDone: false, selected: null },
   };
 }
 

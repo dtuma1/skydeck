@@ -987,7 +987,7 @@ test('search and stacks in the list', async (t) => {
         (await chips(page)).map(([, pressed]) => pressed),
         ['false', 'false', 'true', 'false'],
       );
-      assert.deepEqual(await foldsSent(page, viewsBefore), [JSON.stringify([[], []])]);
+      assert.deepEqual(await foldsSent(page, viewsBefore), [JSON.stringify([['week'], []])]);
 
       // Under a chip Earlier folds and unfolds as without one: a click on its band, ← and →.
       await page.keyboard.press('Enter'); // the keyboard back to the list
@@ -1005,7 +1005,9 @@ test('search and stacks in the list', async (t) => {
       await untilRows(page, [S1, S2, S3, S4, S5], 'no chip: Earlier still unfolded');
       await clickChip(page, 'Has note');
       await untilRows(page, [S1, S3, S5], 'Has note again: Earlier still unfolded');
-      assert.deepEqual(await foldsSent(page, viewsUnfolded), [JSON.stringify([['earlier'], []])]);
+      assert.deepEqual(await foldsSent(page, viewsUnfolded), [
+        JSON.stringify([['week', 'earlier'], []]),
+      ]);
       await clickChip(page, 'Has note');
       await untilRows(page, [S1, S2, S3, S4, S5], 'no chip');
 
@@ -1219,7 +1221,7 @@ test('search and stacks in the list', async (t) => {
       const closedPlain = await untilShape(page, [`*${CLOSED('ORB-1')}`, S4], 'closed as before');
       assert.equal(closedPlain[0]?.count, '3');
       assert.deepEqual(await foldsSent(page, viewsClosed), [
-        JSON.stringify([[], shut('week', 'ORB-1')]),
+        JSON.stringify([['week'], shut('week', 'ORB-1')]),
       ]);
 
       // Open PR leaves no session: the list says so (no done one has one: no footer). The
@@ -1389,7 +1391,7 @@ test('search and stacks in the list', async (t) => {
       const unfolds = (): number =>
         world.sent.filter(
           (message) =>
-            message['t'] === 'view' && JSON.stringify(message['unfolded']) === '["earlier"]',
+            message['t'] === 'view' && JSON.stringify(message['unfolded']) === '["week","earlier"]',
         ).length;
       await page.locator(`#list [data-id="${S1}"]`).click();
       await untilSelected(page, S1);
@@ -2248,8 +2250,8 @@ test('search and stacks in the list', async (t) => {
       await until(async () => views(from).length >= 2, '←: a second view');
       await sleep(300);
       assert.deepEqual(views(from), [
-        [S1, [], ['earlier']],
-        [null, shut('earlier', 'test'), ['earlier']],
+        [S1, [], ['week', 'earlier']],
+        [null, shut('earlier', 'test'), ['week', 'earlier']],
       ]);
       world.holdViews(false);
       resend();
@@ -2269,7 +2271,7 @@ test('search and stacks in the list', async (t) => {
       await until(async () => world.selected() === S1, '→ again: the view selects S1');
       await page.locator('#list .list-section[data-section="earlier"]').click();
       await until(
-        async () => JSON.stringify(views(from).at(-1)?.[2]) === '[]',
+        async () => JSON.stringify(views(from).at(-1)?.[2]) === '["week"]',
         'a view folds Earlier',
       );
       assert.equal(world.selected(), S6, 'the line above Earlier is selected');
@@ -2315,13 +2317,13 @@ test('search and stacks in the list', async (t) => {
         [S1, OPEN('ORB-1'), S4, S5, `*${CLOSED('ORB-9')}`],
         'the caption selected, Earlier still unfolded',
       );
-      assert.deepEqual((await lastView(page))['unfolded'], ['earlier']);
+      assert.deepEqual((await lastView(page))['unfolded'], ['week', 'earlier']);
       assert.equal(await selectedLine(page), 'caption ORB-9');
 
       // A fresh ←: Earlier folds, and the line above it is selected — here a row.
       await page.keyboard.press('ArrowLeft');
       await untilShape(page, [S1, OPEN('ORB-1'), S4, `*${S5}`], 'Earlier folded, S5 selected');
-      assert.deepEqual((await lastView(page))['unfolded'], []);
+      assert.deepEqual((await lastView(page))['unfolded'], ['week']);
 
       // The line above a closed caption: ORB-1 closed (← on S5), Earlier unfolded, ↓ to ORB-9.
       await page.keyboard.press('ArrowLeft');
@@ -2336,7 +2338,7 @@ test('search and stacks in the list', async (t) => {
       await untilShape(page, [S1, CLOSED('ORB-1'), `*${CLOSED('ORB-9')}`], '↓ to ORB-9');
       await page.keyboard.press('ArrowLeft');
       await untilShape(page, [S1, `*${CLOSED('ORB-1')}`], 'Earlier folded, ORB-1 selected');
-      assert.deepEqual((await lastView(page))['unfolded'], []);
+      assert.deepEqual((await lastView(page))['unfolded'], ['week']);
       assert.deepEqual((await lastView(page))['closed'], [
         ...shut('earlier', 'ORB-9'),
         ...shut('week', 'ORB-1'),
@@ -3658,7 +3660,11 @@ test('search and stacks in the list', async (t) => {
       await page.keyboard.press('ArrowLeft');
       await untilShape(page, [CLOSED('ORB-1'), `*${CLOSED('ORB-2')}`, S5], 'ORB-2 closed');
       await untilClosed(page, shut('week', 'ORB-1', 'ORB-2'));
-      assert.deepEqual((await lastView(page))['unfolded'], ['earlier'], 'Earlier still unfolded');
+      assert.deepEqual(
+        (await lastView(page))['unfolded'],
+        ['week', 'earlier'],
+        'Earlier still unfolded',
+      );
       await healthy(page, l.problems);
     },
   );

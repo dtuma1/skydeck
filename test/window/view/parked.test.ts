@@ -94,7 +94,7 @@ function input(
     selected: null,
     nowNs: NOW,
     ...over,
-    view: { filter: '', unfolded: [], showDone: false, selected: null, ...over.view },
+    view: { filter: '', unfolded: ['week'], showDone: false, selected: null, ...over.view },
   };
 }
 
