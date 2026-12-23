@@ -256,6 +256,30 @@ describe('POST /new (S2 8.3, plan C2, C3)', () => {
     );
   });
 
+  test("POST /new (skydeck new in the window) does not use the new form's settings: no permission mode, no model", async (t) => {
+    const d = serverSandbox(t, { window: { newMode: 'bypassPermissions', newModel: 'haiku' } });
+    const dir = join(d.s.home, 'fresh');
+    mkdirSync(dir);
+    await d.start();
+    const answer = await launch(d, '/new', { dir, label: null, group: null, flags: ['--verbose'] });
+    assert.equal(answer.code, 0, JSON.stringify(answer));
+    const sessionId = answer.sessionId;
+    assert.ok(sessionId !== null);
+    const start = await startOf(d, sessionId);
+    assert.deepEqual(
+      start.argv,
+      hooked(
+        d,
+        buildNewCommand({
+          claudeCommand: d.standin,
+          sessionId,
+          label: null,
+          extra: ['--verbose'],
+        }).slice(1),
+      ),
+    );
+  });
+
   test('POST /new refuses what skydeck new refuses, with the same lines and code', async (t) => {
     const d = serverSandbox(t);
     const dir = join(d.s.home, 'fresh');

@@ -731,7 +731,8 @@ const MODEL_FLAG = SPEC_BY_NAME.get('--model');
  * S2 12.6: the new form's flags with its picked mode and model in front, as
  * `--permission-mode <mode>` and `--model <model>`. A flag the form's own flags already hold wins:
  * the pick is then left out (`--permission-mode` or `--dangerously-skip-permissions` for the mode,
- * `--model` for the model).
+ * `--model` for the model). The page's copy of this rule is `flagsChoices` (web/new-choices.js;
+ * test/web/new-choices.test.ts holds the two together).
  */
 export function withNewChoices(
   extra: readonly string[],

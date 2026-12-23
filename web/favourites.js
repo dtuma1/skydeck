@@ -272,7 +272,7 @@ export function favouriteControls({ form, flags, hint, lines, act }) {
     flags.value = holdsFavourite(flags.value, favourite)
       ? withoutFavourite(flags.value, favourite)
       : withFavourite(flags.value, favourite);
-    paint();
+    flags.dispatchEvent(new Event('input'));
   };
 
   /** @param {number} at */

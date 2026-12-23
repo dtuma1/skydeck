@@ -565,6 +565,22 @@ test('resume with an empty or blank flags text: no flags at all; without the mem
   assert.deepEqual(h.specs[0]?.argv, ['claude', '--resume', S1, '--model', 'opus']);
 });
 
+test("resume never adds the settings' permission mode or model: the recorded flags, or the typed ones, alone", async (t) => {
+  const settings = { window: { newMode: 'bypassPermissions', newModel: 'haiku' } };
+  const plain = testDeck(t, { config: settings });
+  assert.equal(plain.deck.config.window.newMode, 'bypassPermissions');
+  assert.equal(plain.deck.config.window.newModel, 'haiku');
+  resumableSession(plain);
+  const first = harness(plain);
+  assert.equal((await first.act(resume(S1))).ok, true);
+  assert.deepEqual(first.specs[0]?.argv, ['claude', '--resume', S1, '--model', 'opus']);
+  const typed = testDeck(t, { config: settings });
+  resumableSession(typed);
+  const second = harness(typed);
+  assert.equal((await second.act(resumeWith(S1, '--verbose'))).ok, true);
+  assert.deepEqual(second.specs[0]?.argv, ['claude', '--resume', S1, '--verbose']);
+});
+
 test('resume with flags refuses what a resume must not take, each as a message to the page: nothing opened, no lock', async (t) => {
   const cases: [string, string][] = [
     [

@@ -233,7 +233,7 @@ Added to design 11:
 | `src/cli/env-diff.ts` | Issue #235 (5.2, 16.3): what the commands share when they name the variables the server's copy lacks or has with another value: the asking command's fresh random key (from `Platform.randomBytes`, in memory only) and the words of the line, every name sanitised in it. | platform (types), text |
 | `src/cli/fresh-shell.ts` | Issue #235 (5.2, 15.5, 16.3): the fresh login shell `doctor` starts inside the window — which shells (bash, zsh, fish by base name), the argument list and the command text with its two random markers, the small base environment, the one run through `Platform.runner` (a session of its own, stdin `/dev/null`, stderr dropped, the group killed at the limit), and the parse of what stands between the markers. Imported by `src/cli/window-checks.ts` only. | platform (types) |
 | `src/window/shells.ts` | Issue #199 (7.10): opening a session's shell — the refusals and their words, the program (`shellProgram`: the account's login shell or `/bin/sh`), the spec, the wait for its start. The end of a shell is the registry's (`terminals.ts`). | platform, `env.ts`, `frames.ts`, `hub.ts`'s types, `terminals.ts`, `end-session.ts`'s words |
-| `src/window/protocol.ts` | The messages of 8.2 and 8.3 as TypeScript types, with JSDoc the page's type check reads: the definition of every message's fields. | `src/claude/session-id.ts`, `src/claude/chat-types.ts` and `src/claude/permission-request.ts` only (the session-id rule, the chat message model, the answer panel's limits and types; they import only each other) |
+| `src/window/protocol.ts` | The messages of 8.2 and 8.3 as TypeScript types, with JSDoc the page's type check reads: the definition of every message's fields. | `src/claude/session-id.ts`, `src/claude/chat-types.ts` and `src/claude/permission-request.ts` (the session-id rule, the chat message model, the answer panel's limits and types; they import only each other), and `src/claude/new-choices.ts` (the new form's modes and models; it imports nothing), only |
 | `src/window/chats.ts` | The fork's chat feed (8.2.9, docs/plans/chat-view.md): the chats the pages watch, in memory only, read on the tick, and what each page was sent of each. | `src/claude/chat.ts`, store (its `transcripts` table, types), platform (`Files`), and `auth.ts`'s `failureKind` |
 | `src/claude/prompt-screen.ts` | The fork's composer (12.6): what the bottom of Claude Code's screen shows, read from a terminal's visible rows: its input box (prompt or shell mode, its text, empty under the dim placeholder), a menu (with the box and the highlighted entry of a popup over it), a dialog, or unknown. Pure; the layout of Claude Code 2.1.352, from real screens (`test/fixtures/claude/screens/`, synthetic). | — |
 | `src/claude/permission-request.ts` | The fork's answer panel (8.2.10): Claude Code's `PermissionRequest` hook body parsed into a request (session, agent, what a page is shown of it: a permission's tool, input, fields and the rules Allow always keeps, or a question's options), and the replies Claude Code takes (allow, allow always, deny, the answers of an AskUserQuestion, `{}`). Pure; the fields of Claude Code 2.1.355. | `src/claude/session-id.ts`, `src/claude/chat-types.ts` |
@@ -4691,8 +4691,14 @@ nothing; `ls` is unchanged.
   `mode` and `model`, 8.2.3; the server checks them against the same lists). A flag of the same
   kind in the flags field wins, and the pick is then left out: `--permission-mode` or
   `--dangerously-skip-permissions` for the mode, `--model` for the model (so a favourite such as
-  `--model sonnet` keeps working). While `Allow everything` is picked, a line under the choice
-  says that Claude runs every tool without asking and the answer panel shows no permission prompts.
+  `--model sonnet` keeps working). The form follows the flags field as it is typed and as a
+  favourite is clicked (`flagsChoices` in `web/new-choices.js`, the server's rule; a test holds the
+  two together): a line under a choice the field overrides says that the flags field sets it and
+  the choice is not used. While the mode that counts (the field's, else the choice's) is `Allow
+  everything`, a line under the choice says that Claude runs every tool without asking and the
+  answer panel shows no permission prompts; while it is `Deny what would ask`, that Claude refuses
+  every action that would ask and the panel shows none. The choice names that line and the
+  override line as its description. Enter on either choice is Start, as in the fields.
   The first session Claude Code starts in that mode shows its own warning dialog, to accept in the
   terminal; skydeck does not skip it. The flags are recorded as every start's flags are (design 7.6), so
   a resume passes them on; a resume never adds the settings' mode or model. `skydeck new` on the
@@ -6067,8 +6073,8 @@ screen's describe Advanced, which keeps F36's screen whole.
   its kind, its meaning, its control and when a change applies; the default is the configuration's
   own. Changed in the window, each in a control that fits it — a number field, a text field (an
   empty one is null for `ticketUrl`, `wezterm.domain` and `window.newDir`), a choice of exactly the values the file
-  takes (for a key that may be null, first an empty choice that is null: `window.newMode`,
-  `window.newModel`), from issue #184 a switch for a key that is `true` or `false` —, in Advanced with `Save`
+  takes (for a key that may be null, first an empty choice that is null: `window.newMode` and
+  `window.newModel`, both on the short screen), from issue #184 a switch for a key that is `true` or `false` —, in Advanced with `Save`
   and `Default`: `terminal`, `wezterm.domain`, `groupPattern`,
   `firstRunDoneAfterDays`, `prRefreshMinutes`, `restoreBatch`, `restoreMinFreeMb`,
   `restoreStartTimeoutSeconds`, `ticketUrl`, `ticketRefreshMinutes`, `window.keepAlive`,
@@ -6580,7 +6586,9 @@ Every request the command line makes goes over a unix socket instead (8.3). So:
   `bypassPermissions` as the default: every session started from the form then runs every tool
   without a prompt, including tools a prompt injection asks for. It stays allowed, since the owner
   asked for "allow everything", and both Settings (the hint) and the form (the choice's words and
-  a warning line while it is picked) say so.
+  a warning line while it is picked) say so. A page that sets `bypassPermissions` as the default
+  changes only what the form shows: no session starts from the setting, and the user still sees the
+  form with it picked and the warning, and presses Start.
   `window.icon` only picks which of two committed folders the page's icon files come from (12.12).
   From follow-up F38 a proven connection can also make the server fetch skydeck's own checkout's
   remote (`act update-check`; one check at a time, a second request joins it) and make it look at

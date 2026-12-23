@@ -426,7 +426,9 @@ test("the new form's group suggestion", async (t) => {
       await w.page.keyboard.press('Shift+Tab');
       assert.equal(await activeIs(w.page), 'input:flags');
       await w.page.keyboard.press('Shift+Tab');
+      assert.equal(await activeIs(w.page), 'select:model');
       await w.page.keyboard.press('Shift+Tab');
+      assert.equal(await activeIs(w.page), 'select:mode');
       await w.page.keyboard.press('Shift+Tab');
       assert.equal(await activeIs(w.page), 'card-group-chip mono', 'Shift+Tab back');
       await w.page.keyboard.press('Shift+Tab');

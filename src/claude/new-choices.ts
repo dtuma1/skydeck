@@ -1,3 +1,8 @@
+/**
+ * S2 12.6: Claude Code's permission modes and model aliases the new form offers. Imports nothing:
+ * `src/platform/config.ts` and `src/window/protocol.ts` check with it (design 2, principle 9's
+ * exception; design 11).
+ */
 /** S2 12.6: the values of `--permission-mode` the new form offers, as `claude --help` lists them (2.1.355). */
 export const PERMISSION_MODES = [
   'manual',

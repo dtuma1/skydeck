@@ -15,11 +15,13 @@
  * kind that never quotes the input (plan A22), so a caller can log the kind. This module imports
  * only `src/claude/session-id.ts`, `src/claude/chat-types.ts` (the agent-id rule, the chat's types)
  * and `src/claude/permission-request.ts` (the answer panel's limits and types), which import only
- * each other, and `src/platform/new-choices.ts` (the new form's modes and models), which imports
+ * each other, and `src/claude/new-choices.ts` (the new form's modes and models), which imports
  * nothing; it uses nothing the page's type check would not know (no `node:` modules).
  */
 import { isAgentId } from '../claude/chat-types.ts';
 import type { ChatMessage } from '../claude/chat-types.ts';
+import { MODEL_ALIASES, PERMISSION_MODES } from '../claude/new-choices.ts';
+import type { ModelAlias, PermissionMode } from '../claude/new-choices.ts';
 import { MAX_LABEL_BYTES, MAX_OPTIONS, MAX_QUESTIONS } from '../claude/permission-request.ts';
 import type {
   PromptOption,
@@ -28,8 +30,6 @@ import type {
   RequestView,
 } from '../claude/permission-request.ts';
 import { isSessionId } from '../claude/session-id.ts';
-import { MODEL_ALIASES, PERMISSION_MODES } from '../platform/new-choices.ts';
-import type { ModelAlias, PermissionMode } from '../platform/new-choices.ts';
 
 export type { PromptOption, PromptQuestion, QuestionAnswer };
 

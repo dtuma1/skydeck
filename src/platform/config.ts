@@ -1,8 +1,8 @@
 import { isAbsolute } from 'node:path';
 
+import { isModelAlias, isPermissionMode } from '../claude/new-choices.ts';
+import type { ModelAlias, PermissionMode } from '../claude/new-choices.ts';
 import { ConfigError } from './errors.ts';
-import { isModelAlias, isPermissionMode } from './new-choices.ts';
-import type { ModelAlias, PermissionMode } from './new-choices.ts';
 import type { Files } from './types.ts';
 
 /**

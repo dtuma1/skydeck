@@ -6,7 +6,9 @@
  * skydeck or Edge reads (`claudeHome`, `window.profileDir`), or the port, is shown and changed in
  * the file only (a page must not be able to tell skydeck which program to run or which file to
  * read; `window.newDir`, `window.newMode` and `window.newModel` are the fork owner's exceptions,
- * 22-12-2026: the new form already starts a session with any folder and flags); "at once where
+ * 22-12-2026: the new form already starts a session with any folder and flags, and a page that
+ * sets `bypassPermissions` changes only what the form shows, which the user still sees prefilled
+ * with its warning and starts with Start); "at once where
  * possible" — a change takes effect from the running server's next use of it where that is safe, a
  * key the server reads at its start says so, and nothing is restarted, stopped or started by a
  * change.
@@ -25,10 +27,10 @@
  * ONCE) are put into its configuration; a key read at the start never is (the keep-alive holds
  * `config.window` itself), so a change of one shows "applies after the window restarts".
  */
+import { MODEL_ALIASES, PERMISSION_MODES } from '../claude/new-choices.ts';
 import { DEFAULT_CONFIG, parseConfig, UPDATE_CHECKS, WINDOW_ICONS } from '../platform/config.ts';
 import type { Config } from '../platform/config.ts';
 import { ConfigError, UsageError } from '../platform/errors.ts';
-import { MODEL_ALIASES, PERMISSION_MODES } from '../platform/new-choices.ts';
 import type { FileInfo, Files } from '../platform/types.ts';
 import type { Deck } from '../sessions/deck.ts';
 import { describeError } from '../sessions/problems.ts';

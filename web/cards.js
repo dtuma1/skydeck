@@ -35,7 +35,14 @@
 import { chipWords, flagsText as flagsFieldText } from './favourite-text.js';
 import { chatControl } from './chat-text.js';
 import { flagsControls } from './flags-line.js';
-import { BYPASS, BYPASS_WARNING, MODE_WORDS, MODEL_WORDS, modelOf, modeOf } from './new-choices.js';
+import {
+  flagsChoices,
+  MODE_WARNINGS,
+  MODE_WORDS,
+  MODEL_WORDS,
+  modelOf,
+  modeOf,
+} from './new-choices.js';
 import {
   noteLine,
   prItemParts,
@@ -1486,7 +1493,9 @@ export function createCards(root, deps) {
  * its directory from is in a group, one chip right after the field puts that group into it (a
  * click, or Enter or Space on it); the field itself starts empty, as every field but Directory.
  * The Permission mode and Model choices start from the settings (`window.newMode`,
- * `window.newModel`); a line warns while Allow everything is picked.
+ * `window.newModel`); Enter on either is Start. A line under a choice says when the flags field
+ * sets that itself (`flagsChoices`, the server's rule), and a line warns while the mode that counts
+ * is Allow everything or Deny what would ask.
  * @param {NewFormDefaults} defaults
  * @param {CardsDeps} deps
  * @returns {HTMLFormElement}
@@ -1539,6 +1548,19 @@ function newFormOf(defaults, deps) {
       select.append(option);
     }
     select.value = Object.hasOwn(words, value) ? value : '';
+    select.addEventListener('keydown', (event) => {
+      if (
+        event.key === 'Enter' &&
+        !event.repeat &&
+        !event.altKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        !event.shiftKey
+      ) {
+        event.preventDefault();
+        form.requestSubmit();
+      }
+    });
     const line = element('label', 'card-form-line');
     line.append(element('span', 'card-label', label), select);
     form.append(line);
@@ -1564,15 +1586,31 @@ function newFormOf(defaults, deps) {
   if (defaults.group !== null) {
     groupChip(group, defaults.group);
   }
-  const mode = choice('mode', 'Permission mode', MODE_WORDS, defaults.mode);
-  const warning = element('div', 'card-warning card-new-warning', BYPASS_WARNING);
-  const warn = () => {
-    warning.hidden = mode.value !== BYPASS;
+  /**
+   * @param {string} id
+   * @param {string} className
+   * @param {string} text
+   * @returns {HTMLElement}
+   */
+  const note = (id, className, text) => {
+    const made = element('div', className, text);
+    made.id = id;
+    form.append(made);
+    return made;
   };
-  warn();
-  mode.addEventListener('change', warn);
-  form.append(warning);
+  const mode = choice('mode', 'Permission mode', MODE_WORDS, defaults.mode);
+  const modeNote = note(
+    'card-new-mode-note',
+    'card-new-note',
+    'The flags field sets the permission mode: this choice is not used.',
+  );
+  const warning = note('card-new-mode-warning', 'card-warning card-new-warning', '');
   const model = choice('model', 'Model', MODEL_WORDS, defaults.model);
+  const modelNote = note(
+    'card-new-model-note',
+    'card-new-note',
+    'The flags field sets the model: this choice is not used.',
+  );
   const start = /** @type {HTMLButtonElement} */ (
     element('button', 'card-button primary', 'Start')
   );
@@ -1597,6 +1635,32 @@ function newFormOf(defaults, deps) {
   });
   form.append(flagsLine, favourites.line, actions, lines);
   deps.watchFavourites(favourites.update);
+  /**
+   * @param {HTMLSelectElement} select
+   * @param {HTMLElement[]} shown
+   */
+  const describe = (select, shown) => {
+    const ids = shown.filter((one) => !one.hidden).map((one) => one.id);
+    if (ids.length > 0) {
+      select.setAttribute('aria-describedby', ids.join(' '));
+    } else {
+      select.removeAttribute('aria-describedby');
+    }
+  };
+  const follow = () => {
+    const given = flagsChoices(flags.value);
+    modeNote.hidden = given.mode === null;
+    modelNote.hidden = !given.model;
+    const counts = given.mode ?? mode.value;
+    const words = Object.hasOwn(MODE_WARNINGS, counts) ? MODE_WARNINGS[counts] : undefined;
+    warning.hidden = words === undefined;
+    warning.textContent = words ?? '';
+    describe(mode, [modeNote, warning]);
+    describe(model, [modelNote]);
+  };
+  follow();
+  mode.addEventListener('change', follow);
+  flags.addEventListener('input', follow);
   let pending = false;
   form.addEventListener('keydown', refuseHeldEnter);
   form.addEventListener('submit', (event) => {

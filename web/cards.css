@@ -573,7 +573,8 @@
 .card-actions {
   margin-top: 14px;
 }
-.card-hint {
+.card-hint,
+.card-new-note {
   color: var(--faint);
   font-size: 12px;
 }

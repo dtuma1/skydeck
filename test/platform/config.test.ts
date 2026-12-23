@@ -582,14 +582,14 @@ describe('ticketUrl (S2 16.4): the URL parser decides where {key} stands', () =>
     assert.equal((value as string).length, 2049);
   });
 
-  test('src/platform/config.ts imports nothing outside src/platform/ (D18)', () => {
+  test('src/platform/config.ts imports nothing outside src/platform/ but src/claude/new-choices.ts (D18; design 11)', () => {
     const source = readFileSync(join(import.meta.dirname, '../../src/platform/config.ts'), 'utf8');
     const from = [...source.matchAll(/^import\s[^;]*?from\s+'([^']+)';/gms)].map((m) => m[1]);
     assert.deepEqual(from, [
       'node:path',
+      '../claude/new-choices.ts',
+      '../claude/new-choices.ts',
       './errors.ts',
-      './new-choices.ts',
-      './new-choices.ts',
       './types.ts',
     ]);
   });
