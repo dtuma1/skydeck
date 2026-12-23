@@ -601,13 +601,12 @@ async function serve(
   t: TestContext,
   platform: Platform,
   assets: Assets,
-  routes: Parameters<typeof httpHandler>[3] = {},
   icon: () => WindowIcon = () => 'blue',
 ): Promise<number> {
   let bound = 0;
   const listener = await platform.net.listenHttp(
     { host: '127.0.0.1', port: 0 },
-    { request: httpHandler(assets, () => bound, icon, routes) },
+    { request: httpHandler(assets, () => bound, icon) },
   );
   bound = listener.port;
   t.after(() => listener.close());
@@ -652,7 +651,7 @@ describe('httpHandler', () => {
     const { platform, root } = withRealWeb(t);
     const assets = loadAssets(platform.files, root);
     let icon: WindowIcon = 'blue';
-    const port = await serve(t, platform, assets, {}, () => icon);
+    const port = await serve(t, platform, assets, () => icon);
     const ember = `/assets/${assets.build}/web/icons/ember/`;
 
     assert.ok(!(await send(port, '/')).body.includes(ember));
@@ -910,29 +909,10 @@ describe('httpHandler', () => {
     }
   });
 
-  test('a route gets every method after the Host check; a wrong Host → 421 and the route is not called', async (t) => {
-    const { platform, root } = fixture(t);
-    const calls: string[] = [];
-    const port = await serve(t, platform, loadAssets(platform.files, root), {
-      '/hook/permission': (req, res) => {
-        calls.push(String(req.method));
-        res.writeHead(204);
-        res.end();
-      },
-    });
-
-    for (const method of ['POST', 'GET', 'OPTIONS']) {
-      for (const host of [`localhost:${port}`, `127.0.0.1:${port + 1}`, `rebind.example:${port}`]) {
-        const answer = await send(port, '/hook/permission', { method, host });
-        assert.equal(answer.status, 421, `${method} ${host}`);
-      }
-    }
-    assert.deepEqual(calls, []);
-
-    for (const method of ['GET', 'OPTIONS', 'POST']) {
-      assert.equal((await send(port, '/hook/permission', { method })).status, 204, method);
-    }
-    assert.deepEqual(calls, ['GET', 'OPTIONS', 'POST']);
+  test('the port takes no permission hook: POST /hook/permission → 405', async (t) => {
+    const { port } = await served(t);
+    const answer = await send(port, '/hook/permission', { method: 'POST' });
+    assert.equal(answer.status, 405);
   });
 
   test('OPTIONS → 403; with a wrong Host, 421 first', async (t) => {

@@ -198,14 +198,12 @@ export function hostOk(host: string | undefined, port: number): boolean {
  * `Allow: GET` (HEAD included: the one listener other pages can reach answers as few requests as
  * it can; ruled); GET of a path on the list → the file, the query ignored and never used (a path
  * under `/assets/` is `max-age=31536000, immutable`, any other, '/' included, `no-store`); any other
- * GET → 404. Refusals are `no-store`. No answer carries a CORS header. A path of `routes` (the
- * fork's `/hook/permission`, S2 8.2.10) goes to its handler after the Host check, whatever the method.
+ * GET → 404. Refusals are `no-store`. No answer carries a CORS header.
  */
 export function httpHandler(
   assets: Assets,
   port: () => number,
   icon: () => WindowIcon,
-  routes: Readonly<Record<string, (req: IncomingMessage, res: ServerResponse) => void>> = {},
 ): (req: IncomingMessage, res: ServerResponse) => void {
   return (req, res) => {
     const bound = port();
@@ -236,11 +234,6 @@ export function httpHandler(
     const target = req.url ?? '';
     const query = target.indexOf('?');
     const path = query === -1 ? target : target.slice(0, query);
-    const route = Object.hasOwn(routes, path) ? routes[path] : undefined;
-    if (route !== undefined) {
-      route(req, res);
-      return;
-    }
     if (req.method === 'OPTIONS') {
       refusal(403, 'forbidden');
       return;

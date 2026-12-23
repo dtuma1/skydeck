@@ -28,7 +28,6 @@ describe('resolvePlaces (home /h)', () => {
       locksDir: '/h/.local/state/skydeck/locks',
       hookLog: '/h/.local/state/skydeck/hook.log',
       hookSettings: '/h/.local/state/skydeck/permission-hook.json',
-      hookToken: '/h/.local/share/skydeck/permission-hook-token',
       hookSettingsDir: '/h/.local/state/skydeck/hook-settings',
       configPath: '/h/.config/skydeck/config.json',
       binLink: '/h/.local/bin/skydeck',

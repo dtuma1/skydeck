@@ -204,8 +204,7 @@ The places of design 9.1 stay. Step 2 adds:
 | `<stateDir>/update.log` | Follow-up F38: the log of an update started from the window (16.5, "Update now"): the server's line at the start, then the standard output and error of `skydeck update --from-window` and of the `skydeck window` it runs, appended (mode 600). Rotated as `server.log` is (`.1`, through `.update.log.1.tmp`), by the server's line at each start. What the page names when the server does not come back (6.3). |
 | `<stateDir>/theme` | Issue #205: the window's light or dark, for a program that cannot ask a terminal (a status line, a script): `light\n` or `dark\n`, one word and a newline, nothing else (7.2). Looked at with each report of the page's colours and written when it does not hold their word (two servers sharing the state folder: the latest report wins), whole, through `.theme.<random>.tmp` beside it (mode 600) and a rename; a symbolic link there is replaced by the regular file, never followed; never removed by a stop; `uninstall --purge` removes it with the folder (16.2). |
 | the store | Migration 2 (10.2) and the `kv` entries of 10.2. |
-| `<dataDir>/permission-hook-token` | The fork's answer panel (8.2.10): the token of the permission hook, 64 lower-case hexadecimal digits (32 random bytes), mode 600. Made on first need and kept across server restarts, so that a session started before a restart still reaches the new server. A file of any other content is replaced; a symbolic link is refused, and the server then runs without the hook. |
-| `<stateDir>/permission-hook.json` | The fork's answer panel: the settings a window launch names with `--settings` (11.2): one `PermissionRequest` hook of type `http` to `http://127.0.0.1:<port>/hook/permission` with the header `Authorization: Bearer <token>` (never in the address, which Claude Code's debug and hook-error logs may show), timeout 600 seconds. Mode 600, written after the port is bound through a temporary file and a rename (a symbolic link there is replaced, never followed), and not written again while it holds the same text. |
+| `<stateDir>/permission-hook.json` | The fork's answer panel: the settings a window launch names with `--settings` (11.2): one `PermissionRequest` hook of type `command`, `<node> <checkout>/bin/skydeck-permission-hook.mjs <runtimeDir>/server.sock` (`<node>` is the Node.js of the server, each word quoted for `sh`), timeout 600 seconds. It holds no secret. Mode 600, written after `server.sock` listens, through a temporary file and a rename (a symbolic link there is replaced, never followed), and not written again while it holds the same text. |
 | `<stateDir>/hook-settings/<terminal id>.json`, `.flag` | The fork's answer panel: for a launch that has a `--settings` of the user's own, that settings with the hook's group added (`.json`), and the user's own value as given (`.flag`), both mode 600, each written through a temporary file and a rename; the folder is made mode 700, set back to 700 when wider, and refused (the launch then has no hook) when it is not a directory (11.2). Removed after a refresh when no terminal of that id is left and the spool holds no event (5.3) any more, so that a start not ingested yet still finds the user's value. |
 | the Edge profile folder | A Windows folder (5.4). Edge creates and writes it; skydeck never writes or removes it. |
 
@@ -222,6 +221,7 @@ Added to design 11:
 | Module | Job | May import |
 |---|---|---|
 | `bin/skydeck-keeper` | The keeper (7.1), python3. | — |
+| `bin/skydeck-permission-hook.mjs` | The fork's answer panel (8.2.10): the `command` PermissionRequest hook. Node.js, its own modules only; it imports nothing of skydeck's. | — |
 | `bin/skydeck-keepalive` | The keep-alive's inner script (6.1): `sh` builtins, `sleep`, `mv` and `rm` only (`rm` for its own `keepalive.pid` and temporary file). | — |
 | `src/claude/terminal.ts` | What Claude Code sets in its children's environment (7.4); the meaning of a live-file status change for a turn end (10.3). | platform |
 | `src/window/` | The server: HTTP and WebSocket (8.2), authentication (15), keeper connections (8.1), screen sides (7.2), the view model of the page (12), the server's tick (10.1), Edge and the keep-alive (5, 6), and the `window` terminal (11.2), which only the server uses; from follow-up F19 the reads of a ticket's status (`ticket-fetches.ts`); from follow-up F36 the settings screen's table of every key of `config.json` and the change of one of them (`settings.ts`, 12.13); from follow-up F38 the check for a newer skydeck (`updates.ts`, 16.5). | platform, text, store, claude, sessions, terminals, github, ticket-status (F19), update (F38) |
@@ -238,8 +238,8 @@ Added to design 11:
 | `src/claude/prompt-screen.ts` | The fork's composer (12.6): what the bottom of Claude Code's screen shows, read from a terminal's visible rows: its input box (prompt or shell mode, its text, empty under the dim placeholder), a menu (with the box and the highlighted entry of a popup over it), a dialog, or unknown. Pure; the layout of Claude Code 2.1.352, from real screens (`test/fixtures/claude/screens/`, synthetic). | — |
 | `src/claude/permission-request.ts` | The fork's answer panel (8.2.10): Claude Code's `PermissionRequest` hook body parsed into a request (session, agent, what a page is shown of it: a permission's tool, input, fields and the rules Allow always keeps, or a question's options), and the replies Claude Code takes (allow, allow always, deny, the answers of an AskUserQuestion, `{}`). Pure; the fields of Claude Code 2.1.355. | `src/claude/session-id.ts`, `src/claude/chat-types.ts` |
 | `src/window/prompts.ts` | The fork's answer panel (8.2.10): the held requests, in memory only — when a request is held, released and why, and which of the page's answers it takes; it sees only `src/claude/permission-request.ts`'s parsed requests and replies. | platform (`Clock`), `src/claude/permission-request.ts`, `src/claude/hook-settings.ts` (the hook's timeout), `protocol.ts`'s types |
-| `src/window/permission-hook.ts` | The fork's answer panel (8.2.10): the route `POST /hook/permission` (the token compared in constant time before the body is read), the token's file, the settings file, and a launch's `--settings` (11.2). | `prompts.ts`, `src/claude/permission-request.ts`, `src/claude/hook-settings.ts`, `src/claude/launch.ts`, platform (`Files`) |
-| `src/claude/hook-settings.ts` | The fork's answer panel (11.2): the `http` PermissionRequest group that posts to the window (its header and timeout) and the settings text of that one group, a `--settings` value read as JSON text or as a file, and settings with one more `PermissionRequest` group. Pure but for the read. | platform (`Files`) |
+| `src/window/permission-hook.ts` | The fork's answer panel (8.2.10): the route `POST /hook/permission` on `server.sock`, the hook's command, the settings file, and a launch's `--settings` (11.2). | `prompts.ts`, `src/claude/permission-request.ts`, `src/claude/hook-settings.ts`, `src/claude/launch.ts`, `src/text/shell.ts`, platform (`Files`) |
+| `src/claude/hook-settings.ts` | The fork's answer panel (11.2): the `command` PermissionRequest group (its timeout) and the settings text of that one group, a `--settings` value read as JSON text or as a file, and settings with one more `PermissionRequest` group. Pure but for the read. | platform (`Files`) |
 | `src/window/send.ts` | The fork's chat composer's `send` (8.2.3, 12.6): the cleaned text, the looks at the terminal's owner, its session's live status and its screen before the paste and before Enter, the bytes written, the refusals and the `typed` outcome and their words, one send at a time for a terminal; the text exists only in memory. | `src/claude/prompt-screen.ts`, `hub.ts`'s types, `end-session.ts`'s `RESTARTING`, platform (`Clock`) |
 | `src/window/frames.ts` | The keeper frames of 8.1: the byte layout the server and the keeper share, and parsers for the keeper's payloads. | `src/claude/session-id.ts` only |
 | `src/window/view/` | The page's view model as pure functions: sections, rows, the window's pull-request chip (12.3), attention, and through `search/` the blocks (the code's stacks), the switcher's ranking and the filter (12); from follow-up F37 the move of a session of Open by hand and the slots it gives out (`slot-moves.ts`, 12.9, 7.6); from follow-up F42 Open's order once a move made it the server's, the freeze and the places held after `/clear` (`open-sequence.ts`, 12.1); from follow-up F40 the parts of the offer to carry fields over after `/clear` (`carry-over.ts`, design 7.1: it imports no value). | sessions (types, and the pure `isListed` of `src/sessions/list.ts`), text, and design 7.3's order of the pull-request states, `CHIP_ORDER` of `src/github.ts`, so that the order has one place (stage D, plan D4); design 7.4's `matchesFilter` stays for `ls` and the interactive list, and the window's filter is 12.8's (stage E, plan E1) |
@@ -2011,9 +2011,8 @@ for its default port (and the upgrade's `Origin` is then `http://127.0.0.1`).
 | `GET /assets/<asset version>/web/<path>`, `GET /assets/<asset version>/vendor/xterm/<path>` | A file of `web/` or `vendor/xterm/`; the layout mirrors the checkout, so `web/`'s modules import `../vendor/xterm/…` by relative URLs. Only files of a fixed list are served (no path is taken from the request beyond that list): every file of `web/` but `web/tsconfig.json` and `web/index.html` (served as `/` only), and the vendored `.mjs` and `.css` files of `vendor/MANIFEST.json`. `Cache-Control: max-age=31536000, immutable` under the versioned path. |
 | `GET /manifest.webmanifest`, `GET /favicon.ico` | The page's manifest and icon (12.12): `web/manifest.webmanifest` with the asset version put into its icons' URLs as into `index.html`'s, `application/manifest+json`; and `web/icons/favicon.ico`'s bytes, `image/x-icon` (the same file is also served under the versioned path, which is the one `index.html` names). From the fork's Ember icon (22-12-2026) these two and `GET /` name the folder of `window.icon` as the running server uses it, read at each request: `web/icons/` or `web/icons/ember/`. |
 | `GET /ws` with `Upgrade: websocket` | 8.2.2. |
-| `POST /hook/permission` | The fork's answer panel (8.2.10): Claude Code's `PermissionRequest` hook of a window session, the token in `Authorization: Bearer <token>`. A request with an `Origin` header, a query string, or no or another token is answered 403 before its body is read; a body above 10 MiB 413; one that is not a `PermissionRequest` of a session 400. |
 | `OPTIONS` | 403. |
-| any other method but `GET` (`HEAD` included) | 405 with `Allow: GET`. | `/hook/permission` takes `POST` only (405 with `Allow: POST`).
+| any other method but `GET` (`HEAD` included) | 405 with `Allow: GET`. |
 | any other `GET` | 404. |
 
 A query string is ignored and never used: `/?x` is `/`. Every path outside `/assets/` (`/`, the
@@ -2033,8 +2032,8 @@ connect-src 'self' ws://127.0.0.1:<port>; base-uri 'none'; form-action 'none'; f
 `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and
 no CORS header ever. `OPTIONS` is answered 403, any other method but `GET` 405. Nothing on the
 TCP port acts on anything: the static files are not secret, and every action goes through the
-WebSocket after the proof (8.2.2). The fork's one exception is `POST /hook/permission`: it acts only with the hook's token
-(15.2), which no page has, and only on a request it holds (8.2.10).
+WebSocket after the proof (8.2.2). The fork's permission hook is not on this port: it uses
+`server.sock` (8.2.10).
 
 **Node.js's own answers.** A few requests never reach a handler of skydeck's: Node.js's HTTP server
 answers them itself, with no body and without the headers above, and closes the connection
@@ -2522,16 +2521,35 @@ watches is dropped.
 #### 8.2.10 The answer panel's hook (the fork)
 
 docs/plans/chat-view.md, unit 4. A session started in a window terminal runs with the window's
-`--settings` (11.2), so Claude Code sends each `PermissionRequest` (a tool call that needs a yes,
-and an AskUserQuestion) to `POST /hook/permission` and waits for the answer, up to 600 seconds.
+`--settings` (11.2), so Claude Code runs the hook program `bin/skydeck-permission-hook.mjs` for
+each `PermissionRequest` (a tool call that needs a yes, and an AskUserQuestion) and waits for the
+answer, up to 600 seconds. The program sends the request to `POST /hook/permission` on
+`<runtimeDir>/server.sock` (8.3) and prints the reply.
 For the main agent Claude Code shows its own dialog in the terminal at the same time, and either
 side can answer; for a subagent it shows its dialog only after the hook returned (checked on
 Claude Code 2.1.355), so a held subagent request has no dialog anywhere but the panel.
 This hook is separate from `bin/skydeck-hook`, which still never waits (design, principle 3).
 
-**The route** (`src/window/permission-hook.ts`) checks, in this order: the Host (8.2.1), the
-method, no `Origin`, no query string, the token in `Authorization: Bearer <token>` (constant time),
-then reads the body, at most 10 MiB. A request is held only while it can be answered here: a
+**Why a program of its own.** `bin/skydeck-hook` is `sh` with builtins and a few programs: it must
+not wait and must not need Node.js. The permission hook waits by design, and it needs a client
+for a unix socket, which `sh` does not have. A mode of `bin/skydeck-hook` would break that
+hook's rules, so the permission hook is a second, small program. It is plain JavaScript run by the
+Node.js of the server (its path is in the command), and it uses Node.js's own modules only.
+
+**The program** reads the request on stdin. Before it connects, it checks with `lstat` that the
+socket's directory is a directory of the user's with no group or other bits, and that the socket is
+a socket of the user's (not a symbolic link). Then it sends the request and prints the reply when
+it is a JSON object. In every other case it prints `{}`: no socket, the check fails, the connection
+is refused or breaks, an answer that is not 200, or a reply that is not a JSON object. It always
+exits 0. Claude Code takes `{}`, and also an empty output, as no decision, and shows its own dialog
+(checked on Claude Code 2.1.355 with a `command` hook, 23-12-2026: an allow reply allowed the
+call; `{}` and an empty output left the call to the normal rules). The program never exits 2,
+which a Claude Code hook uses to block. Its command holds no secret: only the paths of Node.js,
+the program and the socket.
+
+**The route** (`src/window/permission-hook.ts`) is on `server.sock`, which only the user's own
+processes reach (8.3), so it needs no token. It checks the method, then reads the body, at most
+10 MiB (not the 64 KiB of the other routes of `server.sock`). A request is held only while it can be answered here: a
 request of a session no running terminal of the window shows, or whose main chat no page watches
 (8.2.9), is answered `{}` at once, and Claude Code then shows its own dialog as without the hook. ExitPlanMode is answered `{}` too, and so is a question the
 panel cannot show and answer in full: a malformed question or option (refused, never dropped), a label twice, more than 4 questions or 4 options (Claude Code's own bounds), a label that is not well formed or longer than 4096 UTF-8 bytes, the limits of the `answer` act (8.2.3), or a question, header, label or description with a character that can hide or reorder text (a control character but LF and tab, a format character) (`src/claude/permission-request.ts` parses the body and makes every reply). Every other request is held in memory (`src/window/prompts.ts`) under a random
@@ -2574,12 +2592,13 @@ Claude Code closed the connection, for one of these reasons, each one log line
 | `to-terminal` | the user chose Answer in the terminal. |
 | `not-waiting` | a request of the main agent while the session's live status is not `waiting` for 3 seconds after it was, or for 10 seconds if it never was: the user answered in the terminal. A subagent's request is not released so: its session's file says busy while it waits. |
 | `expired` | 630 seconds after it came, 30 more than Claude Code waits. |
-| `stopping` | the server stops; every held request is answered `{}` before the port closes. |
-| `cancelled` | Claude Code closed the connection (the user pressed Esc in the terminal, or Claude Code ended). Nothing is sent. |
+| `stopping` | the server stops; every held request is answered `{}` before `server.sock` closes. |
+| `cancelled` | the program's connection closed: Claude Code ended the program (the user pressed Esc in the terminal, the timeout, Claude Code ended), or the program died. Nothing is sent. |
 
-A yes in the terminal does not close the connection (Claude Code 2.1.355): the request is released
-as `not-waiting`, and a reply sent before that is ignored by Claude Code. Each request has its own
-connection, so a late reply can never answer a later request.
+At an Esc, Claude Code sends SIGTERM to the program, also under the `sh -c` of the command. A yes
+in the terminal does not end the program (both checked on Claude Code 2.1.355, 23-12-2026): the
+request is released as `not-waiting`, after the terminal's decision. Each request has its own
+program and connection, so a late reply can never answer a later request.
 
 The text of a request (the question, the tool's input) exists only in the server's memory and in
 the pages: it is never stored, spooled, logged or written to a file (design, principle 4). The log
@@ -2612,6 +2631,7 @@ absolute and existing, no flag that picks a session or names it). The program is
 | `GET /token/<id>` | `{ state }`: `waiting`, `used`, `reused` (a second proof came: the alarm, 8.2.2), `expired` or `dropped`. |
 | `POST /token/drop` | `{ id }` → `{ ok }`: the token is given up; a later proof with it fails with 4003 (or 4004 when it had been used). |
 | `POST /shutdown` | `{ ok: true }`, then 5.5. |
+| `POST /hook/permission` | The fork's answer panel (8.2.10): the body of Claude Code's `PermissionRequest`, as the hook program sends it, at most 10 MiB (413 above). Another method is 405, a body that is not a `PermissionRequest` of a session 400. The answer is the hook's reply, held until the user answers or the request is released. |
 | `POST /env-digest` | From issue #235: `{ key }` (the asking command's fresh random key, exactly 32 bytes as canonical base64url without padding: 43 characters) → `{ variables, path }`: `variables` the pairs `[name, hash]` of every name of the server's copy of the environment (5.2) that is compared, in name order, PATH not among them; `path` the hashes of PATH's distinct entries, sorted, or null without PATH. Each hash is the HMAC-SHA-256 under the key of the UTF-8 of `"skydeck env 1\nvalue\n" + NAME + "\0" + VALUE` for a variable, and of `"skydeck env 1\nentry\n" + ENTRY` for an entry of PATH (split at every `:`, an empty entry too, nothing trimmed), in base64url (`src/window/env-compare.ts`): no value, and no hash an asker without the key could compare, is in the answer. Answered at any time, also while the server starts (the copy is fixed at its start); a request that succeeds is not logged. |
 
 **Stage C's three routes** (plan C2–C5). Their bodies have fixed fields: every session id passes the
@@ -3272,7 +3292,7 @@ Code takes the last `--settings` it is given as a whole, so a launch that has th
 counts, as for Claude Code. A copy is made at launch and does not follow later edits of the user's
 file. When the user's settings cannot be read the launch keeps them as they were, without the
 hook, and the log says so. The recorded launch (design 7.5) maps these values back, so the store, `show`, `ls
---json` and the resume command never hold the window's file or the token, and a resume or restore
+--json` and the resume command never hold the window's file, and a resume or restore
 in the window adds the hook again, once. A session started outside the window (`--here`) has no
 hook.
 
@@ -6624,14 +6644,9 @@ Every request the command line makes goes over a unix socket instead (8.3). So:
   only; each works once, and the command that asked for one gives it up when its wait ends (5.1),
   so none is left usable after its window has connected or given up. Edge may record the first
   address in its history (and sync it, check W13): by then the token is used or given up.
-- **The hook's token** (the fork, 8.2.10): 32 random bytes as hexadecimal in
-  `<dataDir>/permission-hook-token`, mode 600, kept across restarts. It reaches Claude Code only
-  through the settings file (mode 600), never a command line: `--settings` names the file, and
-  the hook sends it in an `Authorization: Bearer` header, never in the address (Claude Code's
-  debug and hook-error logs may print an address); a request with a query string is refused. It
-  is compared in constant time before a body is read. It is never logged, stored in the store, shown
-  in `show`, `ls --json`, a resume command or the page. Who reads the file can answer a held
-  request, as the user of the account can type into the terminal.
+- **The permission hook has no secret** (the fork, 8.2.10). It reaches the server through
+  `server.sock`, in the runtime directory of mode 700, so only the user's own processes can send
+  it a request or answer one (15.3).
 - **The remaining exposure, accepted.** Inside WSL the command line of the interop process that
   runs `msedge.exe` is readable in `/proc` by every local account for as long as that Edge process
   lives. A process of another account that watches `/proc` reads a new token in microseconds, while
@@ -6683,24 +6698,31 @@ lasting control of the window's profile — has a recovery. It cannot be closed 
 between Edge and the server, which this design does not have. Processes of the user's own account
 are no concern here (15.1); this is the second small door for other accounts.
 
-**The answer panel's hook (the fork, 8.2.10), accepted.** A session started in a window terminal
-outlives the server (a restart, an update, a crash: 16.5, 7.1), and while no server listens it
-still posts each `PermissionRequest` to `http://127.0.0.1:<port>/hook/permission`. A program of
-another account that listens on that port inside WSL then gets, for each tool call that needs a
-yes, the tool's input (the command, a Write's whole content) and the hook's token, and its reply
-is Claude Code's decision: it can allow the call, or allow always with rules of its choosing (a
-`setMode` to `bypassPermissions` lets the session run every later tool without asking). The token
-it learns lets it post requests to the real server, which only shows them in the panel; it cannot
-answer one (an answer is a page's act, 8.2.2). The user sees nothing in the panel; the terminal
-shows no dialog for a call that program allowed. So it takes an account in the distribution that
-binds this one port while the server is down, at the moment a session asks; the token is renewed
-by removing `<dataDir>/permission-hook-token` and starting the window again (sessions started
-before then get `403` and show Claude Code's own dialog). It cannot be closed by taking the hook
-back at a stop: Claude Code reads the `--settings` file once, at start (checked on Claude Code
-2.1.355, 2026-12-22: the file rewritten through a rename, rewritten in place, and emptied to `{}`
-— the hook still went to the first address; `/hooks` lists it as `[Startup]`). A way to close it,
-not taken: a `command` hook that reaches the server through a socket in the runtime directory
-(mode 700, 4.2), so that only the user's account can answer.
+**The answer panel's hook (the fork, 8.2.10): closed on 23-12-2026.** A session started in a
+window terminal outlives the server (a restart, an update, a crash: 16.5, 7.1). Before this date
+its hook was of type `http` to `127.0.0.1:<port>`, with a token. While no server listened, a
+program of another account could listen on that port inside WSL, read each request (the tool's
+input) and the token, and answer it: allow the call, or allow always with rules of its choice. The
+hook could not be taken back at a stop, because Claude Code reads the `--settings` file once, at
+start (checked on Claude Code 2.1.355, 22-12-2026).
+
+Now the hook is of type `command`, and it uses no port. Its program connects to
+`<runtimeDir>/server.sock` (8.3). The server makes the runtime directory with mode 700 and refuses
+one that is not a directory of the user's with mode 700, or that is a symbolic link (4.2). The
+socket has mode 600 from its first moment, and the server removes a socket that a dead server left
+(5.2). Before the program connects, it checks again that the directory is the user's with no group
+or other bits, and that the socket is a socket of the user's (8.2.10). Another account cannot make
+a file in such a directory, so it cannot be the server the program talks to. While no server runs,
+the program finds no socket, or its connection is refused: it prints `{}`, and Claude Code shows
+its own dialog. A server that starts with another runtime directory (4.2) does not get the
+requests of sessions started before: those sessions get their own dialog until they are started
+again.
+
+What is left: a session started before this date keeps its `http` hook until it is started again.
+The server answers that hook 405, and Claude Code then shows its own dialog; but while no server
+runs, the old exposure stays for such a session. The server no longer reads
+`<dataDir>/permission-hook-token`: a file an older server made stays there, and the user can
+remove it.
 
 ### 15.4 What a program in a terminal can do to the page
 

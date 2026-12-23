@@ -1,39 +1,35 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { lstatSync, readFileSync, readdirSync } from 'node:fs';
-import { request } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 import { within } from '../helpers/keeper.ts';
 import { S1, S2 } from '../helpers/platform.ts';
-import { readRecords, waitForRecord } from '../helpers/standin.ts';
+import { waitForRecord } from '../helpers/standin.ts';
 import type { StandinRecord } from '../helpers/standin.ts';
 import { connectTestPage, hooked, serverSandbox, WAIT_MS } from '../helpers/window.ts';
 
 type StartRecord = Extract<StandinRecord, { ev: 'start' }>;
 
-function hookPost(
-  port: number,
-  token: string,
-  body: unknown,
-): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const req = request({
-      host: '127.0.0.1',
-      port,
-      path: '/hook/permission',
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    });
-    req.on('response', (res) => {
-      let text = '';
-      res.setEncoding('utf8');
-      res.on('data', (chunk: string) => (text += chunk));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: text }));
-    });
-    req.on('error', reject);
-    req.end(JSON.stringify(body));
+/** Runs the settings' hook command as Claude Code runs it: by sh, the request on stdin. */
+function runHook(command: string, body: unknown): Promise<{ code: number | null; stdout: string }> {
+  const child = spawn('/bin/sh', ['-c', command], { stdio: ['pipe', 'pipe', 'inherit'] });
+  let stdout = '';
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk: string) => (stdout += chunk));
+  child.stdin.end(JSON.stringify(body));
+  return new Promise((resolve) => {
+    child.on('close', (code) => resolve({ code, stdout }));
   });
+}
+
+/** The command of the one hook in the server's settings file. */
+function hookCommandOf(file: string): string {
+  const settings = JSON.parse(readFileSync(file, 'utf8'));
+  const [group] = settings.hooks.PermissionRequest;
+  assert.equal(group.hooks[0].type, 'command');
+  return group.hooks[0].command;
 }
 
 const filesUnder = (dir: string): string[] =>
@@ -66,13 +62,10 @@ test(
     );
 
     const { places } = d.deck;
-    const token = readFileSync(places.hookToken, 'utf8').trim();
-    assert.match(token, /^[0-9a-f]{64}$/);
-    assert.equal(lstatSync(places.hookToken).mode & 0o777, 0o600);
     assert.equal(lstatSync(places.hookSettings).mode & 0o777, 0o600);
-    const settings = readFileSync(places.hookSettings, 'utf8');
-    assert.ok(settings.includes(`"Authorization":"Bearer ${token}"`));
-    assert.ok(!settings.includes('?'), 'no query string in the hook address');
+    const command = hookCommandOf(places.hookSettings);
+    const sock = join(d.s.skydeckHome, 'run', 'server.sock');
+    assert.ok(command.endsWith(` ${sock}`), command);
 
     const body = {
       session_id: S1,
@@ -81,15 +74,12 @@ test(
       tool_input: { command: 'ls -a', description: 'List the files' },
       permission_suggestions: [],
     };
-    const refused = await hookPost(started.server.port, 'cd'.repeat(32), body);
-    assert.equal(refused.status, 403);
-
-    const unshown = await hookPost(started.server.port, token, body);
-    assert.deepEqual([unshown.status, unshown.body], [200, '{}'], 'no page shows the chat');
+    const unshown = await runHook(command, body);
+    assert.deepEqual(unshown, { code: 0, stdout: '{}\n' }, 'no page shows the chat');
     page.send({ t: 'chat-watch', chats: [{ session: S1, agent: null }] });
     await page.next('chat', 'the chat is watched', WAIT_MS);
 
-    const answered = hookPost(started.server.port, token, body);
+    const answered = runHook(command, body);
     const shown = await page.next('prompt', 'the prompt', WAIT_MS);
     assert.equal(shown.session, S1);
     assert.ok(shown.prompt?.kind === 'permission');
@@ -114,8 +104,8 @@ test(
     });
     assert.equal(result.ok, true, JSON.stringify(result));
     const reply = await answered;
-    assert.equal(reply.status, 200);
-    assert.deepEqual(JSON.parse(reply.body), {
+    assert.equal(reply.code, 0);
+    assert.deepEqual(JSON.parse(reply.stdout), {
       hookSpecificOutput: {
         hookEventName: 'PermissionRequest',
         decision: { behavior: 'deny', message: 'The user denied this tool call', interrupt: true },
@@ -125,37 +115,31 @@ test(
     assert.deepEqual(closed, { t: 'prompt', session: S1, prompt: null });
 
     const late = await connectTestPage(t, d, started.server);
-    const again = hookPost(started.server.port, token, body);
+    const again = runHook(command, body);
     const toLate = await late.next('prompt', 'the prompt to a page that connects later', WAIT_MS);
     assert.equal(toLate.prompt?.kind, 'permission');
     page.send({ t: 'chat-watch', chats: [] });
-    assert.deepEqual(JSON.parse((await again).body), {}, 'released once no page shows the chat');
+    assert.deepEqual(JSON.parse((await again).stdout), {}, 'released once no page shows the chat');
     const left = await late.next('prompt', 'the prompt gone', WAIT_MS);
     assert.deepEqual(left, { t: 'prompt', session: S1, prompt: null });
 
     page.send({ t: 'chat-watch', chats: [{ session: S1, agent: null }] });
     await page.next('chat', 'the chat is watched again', WAIT_MS);
-    const atStop = hookPost(started.server.port, token, body);
+    const atStop = runHook(command, body);
     await late.next('prompt', 'held again', WAIT_MS);
     await started.server.stop('test');
-    assert.deepEqual(JSON.parse((await atStop).body), {});
+    assert.deepEqual(await atStop, { code: 0, stdout: '{}\n' });
+    assert.deepEqual(await runHook(command, body), { code: 0, stdout: '{}\n' }, 'no server');
 
-    for (const file of [...filesUnder(d.s.root)].filter(
-      (path) => !path.endsWith('permission-hook-token') && !path.endsWith('permission-hook.json'),
-    )) {
+    for (const file of filesUnder(d.s.root)) {
       let text: string;
       try {
         text = readFileSync(file, 'latin1');
       } catch {
         continue;
       }
-      assert.ok(!text.includes(token), `the token is in ${file}`);
       assert.ok(!text.includes('ls -a'), `the command is in ${file}`);
     }
-    assert.ok(
-      readRecords(d.record).every((record) => !JSON.stringify(record).includes(token)),
-      'no command line holds the token',
-    );
   },
 );
 
@@ -184,12 +168,12 @@ test(
       page.send({ t: 'input', term, data: '/waiting\r' });
     }
 
-    const token = readFileSync(d.deck.places.hookToken, 'utf8').trim();
+    const command = hookCommandOf(d.deck.places.hookSettings);
     const late = await connectTestPage(t, d, started.server);
     const held = async (
       session: string,
-    ): Promise<{ id: string; reply: Promise<{ status: number; body: string }> }> => {
-      const reply = hookPost(started.server.port, token, {
+    ): Promise<{ id: string; reply: Promise<{ code: number | null; stdout: string }> }> => {
+      const reply = runHook(command, {
         session_id: session,
         hook_event_name: 'PermissionRequest',
         tool_name: 'Bash',
@@ -214,14 +198,14 @@ test(
     const first = await held(S1);
     await page.close();
     const closed = await within(first.reply, 'the reply after the page closed', 8000);
-    assert.deepEqual([closed.status, JSON.parse(closed.body)], [200, {}]);
+    assert.deepEqual(closed, { code: 0, stdout: '{}\n' });
 
     await watch(late, [S1, S2]);
     const other = await held(S2);
     const second = await held(S1);
     late.send({ t: 'input', term: terms.get(S1)!, data: '/exit\r' });
     const ended = await within(second.reply, 'the reply after the terminal ended', 8000);
-    assert.deepEqual([ended.status, JSON.parse(ended.body)], [200, {}]);
+    assert.deepEqual(ended, { code: 0, stdout: '{}\n' });
 
     const kept = await late.act({
       kind: 'answer',
@@ -234,6 +218,9 @@ test(
       true,
       `the other session's request is still held: ${JSON.stringify(kept)}`,
     );
-    assert.equal(JSON.parse((await other.reply).body).hookSpecificOutput.decision.behavior, 'deny');
+    assert.equal(
+      JSON.parse((await other.reply).stdout).hookSpecificOutput.decision.behavior,
+      'deny',
+    );
   },
 );
