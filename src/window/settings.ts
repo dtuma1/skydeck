@@ -625,7 +625,7 @@ const DRIVE = /^[a-z]:[\\/]/i;
  * an empty one. `homeDir` is the server's home and `distro` its `WSL_DISTRO_NAME` ('' when unset).
  * UsageError, in words that say what to type, for anything that names no folder of this server.
  */
-export function typedDir(text: string, homeDir: string, distro: string): string | null {
+function typedDir(text: string, homeDir: string, distro: string): string | null {
   const trimmed = text.trim();
   const typed = /^"(.*)"$/.exec(trimmed)?.[1]?.trim() ?? trimmed;
   if (typed === '') return null;
