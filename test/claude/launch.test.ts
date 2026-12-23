@@ -1950,6 +1950,8 @@ test("launchAllowsBypass: a bypass flag, not a bypass flag's words as another fl
   assert.equal(launchAllowsBypass(['claude', '--dangerously-skip-permissions']), true);
   assert.equal(launchAllowsBypass(['claude', '--permission-mode=bypassPermissions']), true);
   assert.equal(launchAllowsBypass(['claude', '--permission-mode', 'plan']), false);
+  const last = ['claude', '--permission-mode', 'bypassPermissions', '--permission-mode', 'plan'];
+  assert.equal(launchAllowsBypass(last), false, 'Claude Code takes the last --permission-mode');
   assert.equal(launchAllowsBypass(null), false);
   const quoted = ['claude', '--append-system-prompt', '--dangerously-skip-permissions'];
   assert.equal(launchAllowsBypass(quoted), false);

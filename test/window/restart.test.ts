@@ -65,7 +65,11 @@ function info(over: Partial<TerminalInfo> = {}): TerminalInfo {
 
 /** S1 running in the window's terminal, started with `--model opus` in `project` (a directory made
  *  in the sandbox), else in the sandbox's home. */
-function running(t: Parameters<typeof testDeck>[0], project?: string): TestDeck {
+function running(
+  t: Parameters<typeof testDeck>[0],
+  project?: string,
+  argv: readonly string[] | null = ['claude', ...RECORDED],
+): TestDeck {
   const d = testDeck(t, { config: { claudeCommand: CLAUDE } });
   let dir = d.sandbox.home;
   if (project !== undefined) {
@@ -78,7 +82,7 @@ function running(t: Parameters<typeof testDeck>[0], project?: string): TestDeck 
     timeNs: T0 - 20n * SEC,
     pid: PID,
     pwd: dir,
-    argv: ['claude', ...RECORDED],
+    argv,
     input: hookInput('SessionStart', S1, { source: 'startup', cwd: dir }),
   };
   writeFileSync(join(d.deck.places.spoolDir, spoolName(fields, 1)), spoolText(fields));
@@ -640,6 +644,40 @@ describe('act model: a restart with the model, once Claude is idle and the box i
       result,
       refused(
         "the terminal shows a permission mode that this session's launch does not reach; look at it first",
+      ),
+    );
+    nothingDone(d, h);
+  });
+
+  /** The answer of `model('haiku')` once its flags were asked for: nothing waits on an end. */
+  async function settled(h: Harness): Promise<unknown> {
+    let result: unknown = 'pending';
+    void h.act(model('haiku')).then((answer) => {
+      result = answer;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    return result;
+  }
+
+  test('no recorded launch: refused with the way through Restart > Other flags…, nothing ended', async (t) => {
+    const d = running(t, undefined, null);
+    const h = harness(d, { sends: idleWith('manual') });
+    assert.deepEqual(
+      await settled(h),
+      refused(
+        'skydeck does not know the flags this session started with, so a model change can lose some; use Restart > Other flags… and write the flags with --model',
+      ),
+    );
+    nothingDone(d, h);
+  });
+
+  test('a recorded flag skydeck does not know: refused, named, with the way through Restart > Other flags…, nothing ended', async (t) => {
+    const d = running(t, undefined, ['claude', '--model', 'opus', '--future-tool-limit', 'x']);
+    const h = harness(d, { sends: idleWith('manual') });
+    assert.deepEqual(
+      await settled(h),
+      refused(
+        'this session started with flags skydeck does not know (--future-tool-limit), so a model change would lose them; use Restart > Other flags… and write the flags with --model',
       ),
     );
     nothingDone(d, h);

@@ -114,7 +114,8 @@ export interface TerminalHub {
    *  Nothing is called on the sink before `snapshot` or after `detach`. null for an unknown
    *  terminal. */
   attach(termId: string, sink: StreamSink): { detach(): void } | null;
-  input(termId: string, data: Uint8Array): 'ok' | 'full' | 'ended' | 'unknown';
+  /** 'held' while a restart holds the terminal: no key reaches the program it ends. */
+  input(termId: string, data: Uint8Array): 'ok' | 'full' | 'ended' | 'held' | 'unknown';
   /** Sends Z to the keeper; the size reaches every sink when the R record comes back (S2 8.2.6). */
   resize(termId: string, cols: number, rows: number): void;
   /** S2 8.2.3 `close-terminal`: forgets an ended, lost or not-started terminal. */

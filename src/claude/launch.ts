@@ -771,15 +771,13 @@ function launchFlags(launch: readonly string[] | null): Extract<ParsedArg, { kin
 
 /**
  * Whether a full launch command lets Claude Code's cycle reach bypassPermissions:
- * `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions` or
- * `--permission-mode bypassPermissions`, as flags, not as the value of another flag.
+ * `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions` or a last
+ * `--permission-mode` of bypassPermissions, as flags, not as the value of another flag.
  */
 export function launchAllowsBypass(launch: readonly string[] | null): boolean {
-  return launchFlags(launch).some(
-    (flag) =>
-      flag.spec === SKIP_FLAG ||
-      flag.spec === ALLOW_SKIP_FLAG ||
-      (flag.spec === MODE_FLAG && flag.values[0] === 'bypassPermissions'),
+  return (
+    launchPermissionMode(launch) === 'bypassPermissions' ||
+    launchFlags(launch).some((flag) => flag.spec === SKIP_FLAG || flag.spec === ALLOW_SKIP_FLAG)
   );
 }
 
