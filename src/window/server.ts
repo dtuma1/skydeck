@@ -18,6 +18,7 @@
 import { join } from 'node:path';
 
 import pkg from '../../package.json' with { type: 'json' };
+import { permissionHookGroup } from '../claude/hook-settings.ts';
 import { liveStatusOf } from '../claude/live.ts';
 import { procStartFromStat } from '../claude/procstat.ts';
 import { SkydeckError } from '../platform/errors.ts';
@@ -53,7 +54,6 @@ import type { Launched } from './launches.ts';
 import { rotateLog, serverLog } from './log.ts';
 import { createNotifier } from './notify.ts';
 import { createPageMark } from './page-mark.ts';
-import { permissionHookGroup } from '../claude/hook-settings.ts';
 import {
   createLaunchSettings,
   hookCommand,

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import {
   chmodSync,
   lstatSync,
@@ -9,7 +10,6 @@ import {
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { spawn } from 'node:child_process';
 import { createServer, request } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join } from 'node:path';
@@ -475,6 +475,36 @@ describe('the hook program', () => {
     await until(() => r.prompts.current(S1) !== null, 'held again');
     r.prompts.stop();
     assert.deepEqual(await stopped.done, { code: 0, stdout: '{}\n' });
+  });
+
+  test('a 200 reply that is not a JSON object: {}', LIMIT, async (t) => {
+    const { sandbox } = testPlatform(t);
+    const dir = join(sandbox.root, 'run');
+    mkdirSync(dir, { mode: 0o700 });
+    chmodSync(dir, 0o700);
+    const socket = join(dir, 'server.sock');
+    let reply = '';
+    const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      req.resume();
+      req.on('end', () => res.end(reply));
+    });
+    await new Promise<void>((resolve) => server.listen(socket, resolve));
+    t.after(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+    for (const body of ['[]', '"allow"', 'null', '{"hookSpecificOutput":', '']) {
+      reply = body;
+      assert.deepEqual(await runHook(socket, hookBody()).done, { code: 0, stdout: '{}\n' }, body);
+    }
+  });
+
+  test('a file that is not a socket: {}', LIMIT, async (t) => {
+    const r = await route(t);
+    const file = join(dirname(r.socket), 'file.sock');
+    writeFileSync(file, '', { mode: 0o600 });
+    assert.deepEqual(await runHook(file, hookBody()).done, { code: 0, stdout: '{}\n' });
+    assert.deepEqual(r.held, []);
   });
 
   test('ended by Claude Code: its request is cancelled', LIMIT, async (t) => {

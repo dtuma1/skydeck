@@ -72,8 +72,9 @@ Each unit is one pull request on the fork, stacked in this order, and each ends 
    As built (design-step-2 8.2.10, 11.2, 12.6): each window launch gets one `--settings` that
    names `<stateDir>/permission-hook.json`, or a copy of the user's own `--settings` with the hook
    added (Claude Code takes only the last `--settings`); the recorded launch keeps the user's flag.
-   The token is 32 random bytes in `<dataDir>/permission-hook-token`, mode 600, never on a command
-   line, sent in an `Authorization: Bearer` header. A request is held only while a page watches
+   The hook was first an `http` hook with a token; since 23-12-2026 it is a `command` hook,
+   `bin/skydeck-permission-hook.mjs`, that reaches the server through `server.sock` (design-step-2
+   8.2.10, 15.3), with no token. A request is held only while a page watches
    the session's main chat; it is released with `{}` when the terminal answers it, the last page
    stops watching, the session leaves the window, a newer one comes, it expires or the server
    stops. ExitPlanMode is not shown, nor a question the `answer` act cannot carry in full (more than 16 questions or 64 options, a label over 4096 UTF-8 bytes, a malformed option). The hook's body and replies are read and made in `src/claude/permission-request.ts` (design principle 9). The panel shows every field of the input; when any was cut it
@@ -81,7 +82,7 @@ Each unit is one pull request on the fork, stacked in this order, and each ends 
    offered only when every one is a kind it describes exactly. A new prompt takes the keyboard to
    the panel, not a button, and its yes buttons wait 500 ms. Known limits: a subagent's request is
    not released by the live status (its dialog shows only after the hook returns), and a copied
-   `--settings` does not follow later edits of the user's file, and while the server is down a program of another account on its port gets what a session asks (design-step-2 15.3; Claude Code reads `--settings` only at start, so a rewrite cannot take the hook back). Checked against Claude Code
+   `--settings` does not follow later edits of the user's file (Claude Code reads `--settings` only at start, so a session started before 23-12-2026 keeps the `http` hook until it starts again; design-step-2 15.3). Checked against Claude Code
    2.1.352 to 2.1.355 with real requests.
 
 Images, the slash menu and the Teams box come after unit 4, each as its own pull request.
