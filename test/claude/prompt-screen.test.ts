@@ -168,6 +168,11 @@ describe('readPromptScreen: a named session’s top rule', () => {
     assert.deepEqual(readPromptScreen([output, box, rule]), { kind: 'unknown' });
   });
 
+  test('a named rule that stops before the last cell is not a rule', () => {
+    const short = row(`${'─'.repeat(10)} name ─   `);
+    assert.deepEqual(readPromptScreen([short, box, rule]), { kind: 'unknown' });
+  });
+
   test('a named rule is never the bottom one', () => {
     const named = row(`${'─'.repeat(10)} name ─`);
     const footer = row('  ⏵⏵ auto mode on (shift+tab to cycle)');

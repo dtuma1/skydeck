@@ -126,9 +126,9 @@ function withoutBox(texts: readonly string[]): PromptScreen {
  * the rule over it, which may end in the session's name; its first row starts with `❯` or `!`
  * and a no-break space. At most a footer follows it, without a dialog's or a menu's footer or
  * choice (else the box is one a dialog shows), and no choice or footer of a dialog in the rows
- * over it up to a blank row. A row of `  ❯ ` right over the box is a popup's highlighted entry (slash commands, files). Without a box,
- * a footer of `to navigate` or a `⌕` search row is a menu, one of `esc to cancel`, `enter to
- * confirm` or an indented `❯` choice a dialog.
+ * over it up to a blank row. A row of `  ❯ ` right over the box is a popup's highlighted entry
+ * (slash commands, files). Without a box, a footer of `to navigate` or a `⌕` search row is a
+ * menu, one of `esc to cancel`, `enter to confirm` or an indented `❯` choice a dialog.
  * @param rows the visible rows, top to bottom
  */
 export function readPromptScreen(rows: readonly ScreenRow[]): PromptScreen {
