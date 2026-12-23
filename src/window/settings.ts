@@ -27,6 +27,8 @@
  * ONCE) are put into its configuration; a key read at the start never is (the keep-alive holds
  * `config.window` itself), so a change of one shows "applies after the window restarts".
  */
+import { posix } from 'node:path';
+
 import { MODEL_ALIASES, PERMISSION_MODES } from '../claude/new-choices.ts';
 import { DEFAULT_CONFIG, parseConfig, UPDATE_CHECKS, WINDOW_ICONS } from '../platform/config.ts';
 import type { Config } from '../platform/config.ts';
@@ -36,6 +38,7 @@ import type { Deck } from '../sessions/deck.ts';
 import { describeError } from '../sessions/problems.ts';
 import { refuseDirectory } from '../sessions/resume.ts';
 import { sanitize } from '../text/sanitize.ts';
+import { readablePath, windowsLinuxPath } from './drive.ts';
 import type { SettingApplies, SettingPayload, SettingsPayload, SettingValue } from './protocol.ts';
 
 /** The keys of Config that hold an object of keys (`wezterm`, `window`); a list is one value. */
@@ -334,7 +337,7 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingRow>> = {
   'window.newDir': {
     group: 'The window',
     meaning:
-      'The directory the window’s new form always starts with, an absolute path; another can still be picked there. null: the selected session’s, else the most recent one.',
+      'The directory the window’s new form always starts with, an absolute path (typed here also as ~/… or \\\\wsl.localhost\\…); another can be picked there. null: the selected session’s, else the latest.',
     kind: 'change',
     names: null,
     ...TEXT,
@@ -606,6 +609,82 @@ function writeWhole(files: Files, path: string, target: string, text: string, mo
   }
 }
 
+/** A WSL path as Windows names it: `\\wsl.localhost\<distribution>\…` or `\\wsl$\…`, either slash. */
+const WSL_SHARE = /^[\\/]{2}wsl(?:\.localhost|\$)[\\/]([^\\/]+)(.*)$/i;
+/** The host of a network path `\\<host>\…`. */
+const NETWORK_HOST = /^\\\\([^\\/]+)/;
+/** Hosts that are not another computer: WSL's own (without a distribution) and `\\?\`, `\\.\`. */
+const NOT_A_COMPUTER = new Set(['wsl.localhost', 'wsl$', '?', '.']);
+/** `~user` or `~user/…`: the home of a named user. */
+const OTHER_HOME = /^~[^\\/:]+(?:\/|$)/;
+/** A Windows drive path, `C:\…` or `C:/…`. */
+const DRIVE = /^[a-z]:[\\/]/i;
+
+/**
+ * S2 12.6, 16.4: the folder typed for `window.newDir` as the absolute path the file holds; null for
+ * an empty one. `homeDir` is the server's home and `distro` its `WSL_DISTRO_NAME` ('' when unset).
+ * UsageError, in words that say what to type, for anything that names no folder of this server.
+ */
+function typedDir(text: string, homeDir: string, distro: string): string | null {
+  const trimmed = text.trim();
+  const typed = /^"(.*)"$/.exec(trimmed)?.[1]?.trim() ?? trimmed;
+  if (typed === '') return null;
+  const shown = sanitize(typed);
+  if (shown !== typed) {
+    throw new UsageError(`the directory ${shown} holds a control character; type it without one`);
+  }
+  const path = linuxPath(typed, shown, homeDir, distro);
+  const normal = posix.normalize(path);
+  return normal.length > 1 && normal.endsWith('/') ? normal.slice(0, -1) : normal;
+}
+
+function linuxPath(typed: string, shown: string, homeDir: string, distro: string): string {
+  const share = WSL_SHARE.exec(typed);
+  if (share !== null) {
+    const name = share[1] ?? '';
+    if (distro === '') {
+      throw new UsageError(
+        `the directory ${shown} is in WSL, but WSL_DISTRO_NAME is not set, so skydeck cannot tell which distribution it runs in`,
+      );
+    }
+    if (name.toLowerCase() !== distro.toLowerCase()) {
+      throw new UsageError(
+        `the directory ${shown} is in the WSL distribution ${sanitize(name)}; skydeck runs in ${sanitize(distro)}`,
+      );
+    }
+    return `/${(share[2] ?? '').replaceAll('\\', '/')}`;
+  }
+  if (DRIVE.test(typed)) {
+    if (distro === '') {
+      throw new UsageError(
+        `the directory ${shown} is a Windows path, but WSL_DISTRO_NAME is not set, so skydeck cannot tell that it runs in WSL`,
+      );
+    }
+    const linux = windowsLinuxPath(typed.replaceAll('/', '\\'));
+    if (linux !== null) return linux;
+  }
+  if (typed === '~' || typed.startsWith('~/')) return `${homeDir}/${typed.slice(1)}`;
+  if (posix.isAbsolute(typed)) return typed;
+  const host = NETWORK_HOST.exec(typed)?.[1]?.toLowerCase();
+  if (host !== undefined && !NOT_A_COMPUTER.has(host)) {
+    throw new UsageError(
+      `the directory ${shown} is on another computer; type a folder of this one, such as ~/… or /…`,
+    );
+  }
+  if (OTHER_HOME.test(typed)) {
+    throw new UsageError(
+      `the directory ${shown} is in the home of another user; type its full path, such as /home/…`,
+    );
+  }
+  if (!/[\\:]/.test(typed) && !typed.startsWith('~')) {
+    const relative = posix.normalize(typed).replace(/\/$/, '');
+    throw new UsageError(
+      `the directory ${shown} is not a full path; type one like ~/${relative} or ${posix.join(homeDir, relative)}`,
+    );
+  }
+  throw new UsageError(`the directory ${shown} is not a full path; type one such as ~/… or /…`);
+}
+
 /**
  * The settings of the running server whose deck is `deps.deck` (one per server: its first write
  * keeps the copy). Every method reads the file again and never throws; `set` and `reset` are whole
@@ -693,10 +772,19 @@ export function createSettings(deps: SettingsDeps): Settings {
   };
 
   /** G3: the one key set (`value`) or removed (undefined) in the file read now. */
-  const change = (name: string, value: unknown): SettingOutcome => {
+  const change = (name: string, given: unknown): SettingOutcome => {
     const named = changeable(name);
     if ('refusal' in named) return refused(named.refusal);
     const { key } = named;
+    let value = given;
+    if (key === 'window.newDir' && typeof given === 'string') {
+      try {
+        value = typedDir(given, deck.platform.homeDir, deck.platform.env['WSL_DISTRO_NAME'] ?? '');
+      } catch (error) {
+        if (!(error instanceof UsageError)) throw error;
+        return refused(error.message);
+      }
+    }
     const look = lookAt(files, path);
     if (look.state === 'refused') {
       return refused(`${look.problem}; mend the file by hand first: nothing was changed`);
@@ -729,7 +817,11 @@ export function createSettings(deps: SettingsDeps): Settings {
     }
     if (key === 'window.newDir' && next.window.newDir !== null) {
       try {
-        refuseDirectory(files, next.window.newDir);
+        refuseDirectory(
+          files,
+          next.window.newDir,
+          readablePath(deck.platform.env, next.window.newDir),
+        );
       } catch (error) {
         if (!(error instanceof UsageError)) throw error;
         return refused(error.message);

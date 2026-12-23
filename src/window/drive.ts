@@ -47,17 +47,22 @@ export function readablePath(env: Env, path: string): string | null {
 }
 
 /**
- * An absolute Windows path (`C:\Users\me\x`) as the Linux path a command reads for it: through
- * `/mnt/<letter>/` (S2 5.4), then readablePath. Null for anything else, and for a path with an empty
- * (but the last), `.` or `..` segment: it would name another folder than it says.
+ * An absolute Windows path (`C:\Users\me\x`) as the Linux path WSL mounts it at (S2 5.4):
+ * `/mnt/<letter>/…`. Null for anything else, and for a path with an empty (but the last), `.` or
+ * `..` segment: it would name another folder than it says.
  */
-export function readableWindowsPath(env: Env, windowsPath: string): string | null {
+export function windowsLinuxPath(windowsPath: string): string | null {
   const match = WINDOWS_ABSOLUTE.exec(windowsPath);
   if (match === null) return null;
   const [, letter = '', rest = ''] = match;
   const segments = rest.split('\\');
   if (segments.at(-1) === '') segments.pop();
   if (segments.some((s) => s === '' || s === '.' || s === '..')) return null;
-  const linux = [`/mnt/${letter.toLowerCase()}`, ...segments].join('/');
-  return readablePath(env, linux);
+  return [`/mnt/${letter.toLowerCase()}`, ...segments].join('/');
+}
+
+/** An absolute Windows path as the Linux path a command reads for it: windowsLinuxPath, then readablePath. */
+export function readableWindowsPath(env: Env, windowsPath: string): string | null {
+  const linux = windowsLinuxPath(windowsPath);
+  return linux === null ? null : readablePath(env, linux);
 }

@@ -144,7 +144,7 @@ export const SHORT = [
       {
         key: 'window.newDir',
         label: 'New sessions start in',
-        hint: 'An absolute path. Empty: the selected or latest session’s.',
+        hint: '~/… or \\\\wsl.localhost\\…. Empty: the selected or latest.',
         control: 'text',
       },
       {
