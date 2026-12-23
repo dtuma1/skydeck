@@ -597,8 +597,9 @@ const tour = createTour(dom.tour, { closed: () => tourClosed() });
 // refit, and the server hears of it only as of a window resize (`resize`, `focus`).
 createListWidth(byId('list-handle'), { list: dom.listZone, blocked: () => modal() });
 // Stage B (B15): a click on a notification passes the gate of a window chord, then selects. A
-// session this page's list does not show (its filter, the folded Earlier) and that has no terminal
-// of the window is not selected (ruled on review 2): the pane would be empty, and a focused page's
+// session this page's list does not show (its filter, a fold) and that has no terminal of the
+// window is not selected (ruled on review 2), unless a folded section names it in `needYouIds`:
+// that section unfolds first. the pane would be empty, and a focused page's
 // selection is seen after 1.5 s (S2 12.4), which would clear a mark of a session never shown. One
 // that a closed block hides is selected (F3, G5): `needYou.order` holds it — it holds the rows the
 // list shows and those closed blocks hide, never one a filter, the fold or done hidden leaves out —,

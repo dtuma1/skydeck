@@ -150,6 +150,7 @@
   letter-spacing: 0;
 }
 .list-section .block-need {
+  margin-left: -6px;
   letter-spacing: 0;
   text-transform: none;
 }

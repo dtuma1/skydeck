@@ -6523,8 +6523,8 @@ still parked.
   server's, cut at 120 units (12.4) —, and its `tag` the session id. A click calls `window.focus()`,
   closes the notification and goes through the gate of a window chord (12.9): it selects the
   session, or while a dialog is shown says `close the edit first (Esc)` and selects nothing. A
-  session that this page's list does not show (the filter, a folded Recent or Earlier) and that has no
-  terminal of the window is not selected either: the key bar says `that session is hidden by the
+  session that this page's list does not show (the filter, or a folded Recent or Earlier that does
+  not name it in its `needYouIds`) and that has no terminal of the window is not selected either: the key bar says `that session is hidden by the
   filter, the fold or a closed block` (the closed block named from follow-up F6), and the selection,
   the right side and what the page reports stay as they
   were — the pane would be empty, and a focused page's selection is seen after 1.5 s, which would
