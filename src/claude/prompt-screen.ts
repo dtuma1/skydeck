@@ -30,11 +30,13 @@ export type PromptScreen =
 const GLYPHS: Readonly<Record<string, InputBox['mode']>> = { '❯': 'prompt', '!': 'shell' };
 const NBSP = '\u00a0';
 const RULE = /^─{20,}$/;
-/** A named session's top rule: its name at the end, cut with `…` when long. */
-const NAMED_RULE = /^(?:─+ )?\S(?:.*\S)? ─$/;
-/** The rule over the box: a full one, or a named one that reaches the row's last cell. */
+/**
+ * A named session's top rule, up to the row's last cell: dashes and the name, or a long name
+ * alone, cut with `…`.
+ */
+const NAMED_RULE = /^(?:─+ \S(?:.*\S)?|\S.*…) ─$/;
 const isTopRule = (text: string): boolean =>
-  RULE.test(text.trim()) || (text.endsWith('─') && NAMED_RULE.test(text.trimStart()));
+  RULE.test(text.trim()) || NAMED_RULE.test(text.trimStart());
 /** The rows under the input box: its footer, at most the shortcuts' panel. */
 const MAX_FOOTER = 9;
 /** The rows of a popup over the box: Claude Code shows a few entries there. */
@@ -122,9 +124,9 @@ function withoutBox(texts: readonly string[]): PromptScreen {
 /**
  * Reads the bottom of Claude Code's screen. Its input box is under the last full rule (`─`) and
  * the rule over it, which may end in the session's name; its first row starts with `❯` or `!`
- * and a no-break space. At most a footer follows it, without a dialog's or a menu's footer or choice (else the box is one a dialog shows), and no choice or
- * footer of a dialog in the rows over it up to a blank row. A row of
- * `  ❯ ` right over the box is a popup's highlighted entry (slash commands, files). Without a box,
+ * and a no-break space. At most a footer follows it, without a dialog's or a menu's footer or
+ * choice (else the box is one a dialog shows), and no choice or footer of a dialog in the rows
+ * over it up to a blank row. A row of `  ❯ ` right over the box is a popup's highlighted entry (slash commands, files). Without a box,
  * a footer of `to navigate` or a `⌕` search row is a menu, one of `esc to cancel`, `enter to
  * confirm` or an indented `❯` choice a dialog.
  * @param rows the visible rows, top to bottom

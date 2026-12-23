@@ -163,15 +163,21 @@ describe('readPromptScreen: a named session’s top rule', () => {
     }
   });
 
-  test('a row that does not reach the last cell is not a rule', () => {
-    assert.deepEqual(readPromptScreen([row(`${'─'.repeat(20)} name ─ `), box, rule]), {
-      kind: 'unknown',
-    });
+  test('text that ends in ` ─` without dashes or `…` before it is not a rule', () => {
+    const output = row(`⏺ ${'y'.repeat(25)} ─`);
+    assert.deepEqual(readPromptScreen([output, box, rule]), { kind: 'unknown' });
   });
 
-  test('a named rule is never the bottom one: a dialog under it stays a dialog', () => {
-    const named = row(`${'─'.repeat(10)} Do you want to proceed? ─`);
-    const screen = [rule, box, named, row(' ❯ 1. Yes'), row(' esc to cancel')];
-    assert.deepEqual(readPromptScreen(screen), { kind: 'dialog' });
+  test('a named rule is never the bottom one', () => {
+    const named = row(`${'─'.repeat(10)} name ─`);
+    const footer = row('  ⏵⏵ auto mode on (shift+tab to cycle)');
+    assert.deepEqual(readPromptScreen([rule, box, named, footer]), { kind: 'unknown' });
+  });
+
+  test('a draft line that ends like a named rule: no box, so nothing is sent', () => {
+    const draft = row(`  ${'─'.repeat(5)} draft ─`);
+    assert.deepEqual(readPromptScreen([rule, row('❯\u00a0first'), draft, rule]), {
+      kind: 'unknown',
+    });
   });
 });
