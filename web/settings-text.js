@@ -60,7 +60,8 @@ export function restartText(entry, setting) {
     word =
       (typeof running === 'string' ? running : JSON.stringify(running)) === entry.on ? 'on' : 'off';
   } else if (entry.control === 'choice') {
-    word = `“${typeof running === 'string' ? (entry.words[running] ?? running) : String(running)}”`;
+    const key = running === null ? '' : running;
+    word = `“${typeof key === 'string' ? (entry.words[key] ?? key) : String(key)}”`;
   } else {
     word = typeof running === 'string' && running !== '' ? `“${running}”` : 'empty';
   }

@@ -261,7 +261,9 @@ to draw what the user types (follow-up F15, 12.6): `web/favourite-text.js` split
 flags as `src/window/flags.ts` does and judges which texts may be saved as a favourite as
 `src/window/favourites.ts` does (but the flags design 7.7 refuses, the server's alone); the
 server decides (it checks every action again), and a test holds the copies to the server's
-words and refusals.
+words and refusals. The fork's `web/new-choices.js` copies a third: `withNewChoices`'s rule of
+which typed flag sets the permission mode or the model, to draw the new form's notes and warning;
+the server decides, and `test/web/new-choices.test.ts` holds the copy to it.
 
 `src/platform/` gains what the server needs from the outside world, so that tests pass fakes:
 starting a detached process in a session of its own with a given environment and signalling a
