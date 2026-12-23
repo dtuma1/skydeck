@@ -1094,7 +1094,7 @@ effect.
   shows once it has a first message, and `a` in the list shows it before. skydeck does not stop a
   copy: it runs in Claude Code's background as before.
 - **A new session**: Ctrl+Shift+N (in a browser tab the browser keeps Ctrl+Shift+N for itself:
-  use the `+ New` button there; or `> new` in the quick switcher, Ctrl+Shift+P), with its directory
+  use the `+ New` button there; or `new` in the quick switcher, Ctrl+Shift+P), with its directory
   (the one `New sessions start in` names in Settings, when it is set; else the selected session's),
   label, group and `claude` flags. Flags you use often can be favourites: the ★ at the end of the
   flags field saves what you typed there, and each favourite is a chip under the field — a click
@@ -2216,7 +2216,7 @@ and the words found are marked in each title. At most 50 sessions are listed; th
 says how many more match: `… · 3 more: type to narrow`.
 
 In its field ↑ ↓ move the highlight, PgUp and PgDn by a page; Enter acts on the highlighted
-session; Esc, or Ctrl+Shift+P again, closes the switcher, and the keyboard goes back where it
+entry (after `new`, the New line comes first and ↓ reaches the sessions); Esc, or Ctrl+Shift+P again, closes the switcher, and the keyboard goes back where it
 was; Tab and Shift+Tab do nothing; every other key is text (Ctrl+Shift+V too, which pastes as
 the browser does). The footer names the keys and what
 Enter does to the highlighted session: `↑ ↓ move · Enter switch · Esc close` for a session that
@@ -2242,9 +2242,9 @@ for its selected session. A done session a chip matches only needs done sessions
 stays on.
 
 Enter acts only on the answer to what you typed: pressed right after a keystroke, it waits for that
-answer (usually a fraction of a second) and then acts on the highlighted session of it, the first
-one — the highlight goes to the first session of each new answer, and stays on its session while a
-list only moves the sessions. Typing on, closing the switcher or a lost connection drops a waiting
+answer (usually a fraction of a second) and then acts on the highlighted entry of it, the first
+one — the highlight goes to the first entry of each new answer (the New line for `new` … `new
+session`), and stays on its entry while a list only moves the sessions. Typing on, closing the switcher or a lost connection drops a waiting
 Enter. While the page is not connected the switcher says `skydeck's server is not connected` in
 place of its sessions, and Enter does nothing. When no session matches it says `No session matches.`
 
@@ -2266,9 +2266,12 @@ that starts with `>` lists no session; without the offer it says `No command mat
 opens the settings; > tour starts the tour of the window; > new starts a new session; > restore is
 listed after Not now on the restore banner, until WSL restarts.` (`> settings`, `> tour` and `> new`
 are the switcher's other three commands; `> new` opens the New session form, as Ctrl+Shift+N
-does.) Every other text lists
+does.) Every other text but `new` (below) lists
 sessions only (` >restore`, with a space first, looks for the word `>restore`), so the offer is
-never one Enter away.
+never one Enter away. One text more offers New without `>`: `new` (or `new s`, up to `new
+session`, any case) puts `New: start a new session in a project directory` first, highlighted, and
+the sessions that match `new` under it; Enter or a click opens the New session form, ↓ goes to the
+sessions.
 
 #### A selected session the list does not show (stage E)
 

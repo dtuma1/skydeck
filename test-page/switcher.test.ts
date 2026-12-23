@@ -2364,6 +2364,93 @@ async function modalCases(t: TestContext, chromium: Browser): Promise<void> {
   );
 
   await t.test(
+    'the server’s `new` without `>` lists the New line first, highlighted, over the sessions it matches: Enter opens the New form; ↓ then Enter picks the session',
+    async (t) => {
+      const l = await launchedSent(t, chromium);
+      const { page, d } = l;
+      session(d, S1, 1n * MIN, 'renew work');
+      session(d, S2, 2n * MIN, 'beta work');
+      await untilRows(page, [S1, S2], 'the sessions');
+      await toZone(page, 'list');
+      const newPane = page.locator('#right-zone[data-pane="new"]');
+
+      await openSwitcher(page);
+      await page.keyboard.type('new');
+      await page.keyboard.press('Enter');
+      await switcherShown(page, false);
+      await newPane.waitFor({ state: 'attached', timeout: PAGE_WAIT_MS });
+      await until(
+        async () => (await keyboardOn(page)).startsWith('the cards:'),
+        'the form has the keyboard',
+      );
+      await page.keyboard.press('Escape');
+      await newPane.waitFor({ state: 'detached', timeout: PAGE_WAIT_MS });
+
+      await openSwitcher(page);
+      await page.keyboard.type('New');
+      const view = await untilAnswer(
+        page,
+        'New',
+        (v) => v.offer?.active === true && idsOf(v).join() === S1,
+        'New: the New line highlighted over the session',
+      );
+      assert.equal(view.offer?.text, 'New: start a new session in a project directory');
+      assert.match(view.keys, /Enter start a new session/);
+      await page.keyboard.press('ArrowDown');
+      await until(
+        async () => (await switcherView(page)).items.find((item) => item.active)?.id === S1,
+        '↓ highlights the session',
+      );
+      await page.keyboard.press('Enter');
+      await switcherShown(page, false);
+      await untilSelected(page, S1);
+      assert.equal(await newPane.count(), 0, 'no New form');
+      await healthy(l);
+    },
+  );
+
+  await t.test(
+    '`ne` answered, `new` typed and Enter while the answer for `new` is held → nothing is picked; when it comes, its New line is: the New form opens',
+    async (t) => {
+      const d = await world(t, chromium, {
+        ...ORB_WORLD,
+        payload: (text) => ({
+          ...payloadFor(text, [{ id: S1, title: 'renew', rank: 'not-running' }]),
+          new: text === 'new',
+        }),
+      });
+      const { page, w } = d;
+      await untilSelected(page, S3);
+      await openSwitcher(page);
+      await page.keyboard.type('ne');
+      await untilAnswer(
+        page,
+        'ne',
+        (v) => v.offer === null && v.items.find((item) => item.active)?.id === S1,
+        'the list for ne',
+      );
+
+      w.holdViews(true);
+      await page.keyboard.type('w');
+      await until(() => switcherText(w.sent) === 'new', 'the view for new sent');
+      await page.keyboard.press('Enter');
+      await sleep(800);
+      assert.deepEqual(w.acts(), [], 'nothing picked');
+      assert.equal(w.selected(), S3, 'the selection did not move');
+      assert.equal((await switcherView(page)).shown, true, 'the switcher is still open');
+
+      w.holdViews(false);
+      d.set({});
+      await switcherShown(page, false);
+      await page.waitForSelector('#right-zone[data-pane="new"]', {
+        state: 'attached',
+        timeout: PAGE_WAIT_MS,
+      });
+      assert.deepEqual(w.acts(), [], 'no session picked');
+    },
+  );
+
+  await t.test(
     'with stage D: Ctrl+Shift+P and a click on `Switch…` while a dialog is shown say `close the edit first (Esc)` and open nothing; once it is closed the chord opens the switcher',
     async (t) => {
       const d = await world(t, chromium, MODAL);

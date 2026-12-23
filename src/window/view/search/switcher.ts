@@ -32,6 +32,10 @@ const RESTORE = 'restore';
 const SETTINGS = 'settings';
 const TOUR = 'tour';
 const NEW = 'new';
+/** The plain text that offers the new form too: a start of it of at least NEW_WORDS_MIN
+ *  characters, without `>`. */
+const NEW_WORDS = 'new session';
+const NEW_WORDS_MIN = 3;
 /** What starts the command form (E12, ruled): the text's first character, nothing trimmed
  *  before it. */
 const COMMAND = '>';
@@ -111,6 +115,17 @@ export function newCommand(query: string): boolean {
   return names(query, NEW);
 }
 
+/**
+ * The new form offered without `>`: the text, trimmed and lower-cased, is a start of `new
+ * session` of at least three characters (`new`, ` New `, `new s`, `new session`); `ne`, `news`,
+ * `new sessions` and `renew` give none. The sessions that match the text are listed as well.
+ */
+export function newWords(query: string): boolean {
+  if (isCommand(query)) return false;
+  const typed = query.trim().toLowerCase();
+  return typed.length >= NEW_WORDS_MIN && NEW_WORDS.startsWith(typed);
+}
+
 /** Whether `query` is in command form and what follows the `>`, trimmed and lower-cased, is a
  *  start of `command` of at least one letter. */
 function names(query: string, command: string): boolean {
@@ -184,8 +199,8 @@ function inNeedOrder(
  * form (its first character `>`, E12, ruled) lists no session: `command` true, `items` [] and
  * `more` 0, whatever follows the `>`, `settings` whether it names the settings command (F36,
  * settingsCommand), `tour` whether it names the tour (F41, tourCommand) and `new` whether it
- * names the new form (newCommand); any other text gives `command`, `settings`, `tour` and `new`
- * false.
+ * names the new form (newCommand); any other text gives `command`, `settings` and `tour` false,
+ * and `new` whether it is a start of `new session` (newWords), its items listed as for any text.
  */
 export function switcherPayload(
   query: string,
@@ -248,6 +263,6 @@ export function switcherPayload(
     restore: null,
     settings: false,
     tour: false,
-    new: false,
+    new: newWords(query),
   };
 }
