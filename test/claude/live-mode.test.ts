@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { before, describe, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-import { cycleModes, readLiveMode } from '../../src/claude/live-mode.ts';
+import { cycleModes, launchReaches, readLiveMode } from '../../src/claude/live-mode.ts';
 import { readPromptScreen } from '../../src/claude/prompt-screen.ts';
 import type { ScreenRow } from '../../src/claude/prompt-screen.ts';
 import { createScreen } from '../../src/window/screen.ts';
@@ -71,24 +71,68 @@ describe('cycleModes', () => {
 
   test('a plain launch cycles without bypassPermissions, whatever the mode', () => {
     assert.deepEqual(cycleModes(null, null), plain);
-    assert.deepEqual(cycleModes([], 'plan'), plain);
-    assert.deepEqual(cycleModes(['--model', 'opus'], 'auto'), plain);
+    assert.deepEqual(cycleModes(['claude'], 'plan'), plain);
+    assert.deepEqual(cycleModes(['claude', '--model', 'opus'], 'auto'), plain);
   });
 
   test('a launch that allows bypassPermissions, or that mode on, has it after plan', () => {
-    assert.deepEqual(cycleModes(['--dangerously-skip-permissions'], 'auto'), withBypass);
-    assert.deepEqual(cycleModes(['--allow-dangerously-skip-permissions'], 'manual'), withBypass);
-    assert.deepEqual(cycleModes(['--permission-mode', 'bypassPermissions'], null), withBypass);
-    assert.deepEqual(cycleModes(['--permission-mode=bypassPermissions'], null), withBypass);
+    assert.deepEqual(cycleModes(['claude', '--dangerously-skip-permissions'], 'auto'), withBypass);
+    assert.deepEqual(
+      cycleModes(['claude', '--allow-dangerously-skip-permissions'], 'manual'),
+      withBypass,
+    );
+    assert.deepEqual(
+      cycleModes(['claude', '--permission-mode', 'bypassPermissions'], null),
+      withBypass,
+    );
+    assert.deepEqual(
+      cycleModes(['claude', '--permission-mode=bypassPermissions'], null),
+      withBypass,
+    );
     assert.deepEqual(cycleModes(null, 'bypassPermissions'), withBypass);
-    assert.deepEqual(cycleModes(['--permission-mode', 'plan'], null), plain);
+    assert.deepEqual(cycleModes(['claude', '--permission-mode', 'plan'], null), plain);
+  });
+
+  test("a bypass flag's words as the value of another flag allow nothing", () => {
+    const launch = ['claude', '--append-system-prompt', '--dangerously-skip-permissions'];
+    assert.deepEqual(cycleModes(launch, 'manual'), plain);
+    assert.equal(launchReaches(launch, 'bypassPermissions'), false);
   });
 
   test('dontAsk is offered only while it is on: the cycle leaves it for good', () => {
-    assert.deepEqual(cycleModes(['--permission-mode', 'dontAsk'], 'dontAsk'), [
+    assert.deepEqual(cycleModes(['claude', '--permission-mode', 'dontAsk'], 'dontAsk'), [
       'dontAsk',
       ...plain,
     ]);
-    assert.deepEqual(cycleModes(['--permission-mode', 'dontAsk'], 'manual'), plain);
+    assert.deepEqual(cycleModes(['claude', '--permission-mode', 'dontAsk'], 'manual'), plain);
+  });
+});
+
+describe('launchReaches: the footer modes a restart may write as its --permission-mode', () => {
+  test("a mode of the launch's cycle", () => {
+    assert.equal(launchReaches(['claude'], 'auto'), true);
+    assert.equal(launchReaches(null, 'manual'), true);
+    assert.equal(
+      launchReaches(['claude', '--dangerously-skip-permissions'], 'bypassPermissions'),
+      true,
+    );
+  });
+
+  test('bypassPermissions of a launch that does not allow it, a misread footer: not reached', () => {
+    assert.equal(launchReaches(['claude'], 'bypassPermissions'), false);
+    assert.equal(launchReaches(null, 'bypassPermissions'), false);
+  });
+
+  test('dontAsk only for a launch that started in it', () => {
+    assert.equal(launchReaches(['claude', '--permission-mode', 'dontAsk'], 'dontAsk'), true);
+    assert.equal(launchReaches(['claude', '--permission-mode=dontAsk'], 'dontAsk'), true);
+    assert.equal(launchReaches(['claude'], 'dontAsk'), false);
+    assert.equal(
+      launchReaches(
+        ['claude', '--permission-mode', 'dontAsk', '--permission-mode', 'plan'],
+        'dontAsk',
+      ),
+      false,
+    );
   });
 });

@@ -77,7 +77,8 @@ Each unit is one pull request on the fork, stacked in this order, and each ends 
    model of Claude's last message in the chat, or the launch's `--model` while that message is
    older than the terminal. `act model` (the owner's ruling of 23-12-2026) restarts the session
    with `--model <alias>` in place of the recorded one and the footer's mode, only while Claude is
-   idle and the box is empty; the same session id resumes. Rejected: `/model <alias>`, since
+   idle, the box is empty and the footer shows a mode that the launch reaches; the same session id
+   resumes. Rejected: `/model <alias>`, since
    Claude Code 2.1.357 also saves it as the user's default for new sessions; driving the `/model`
    menu's `s` (this session only), since its rows differ by provider and a wrong key there saves a
    default; the launch's mode flag in the restart, since it would undo a Shift+Tab since the

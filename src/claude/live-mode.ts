@@ -3,6 +3,7 @@
  * Shift+Tab cycle reaches (S2 12.6, the composer's mode control). Pure. Seen on Claude Code
  * 2.1.357's screens (test/fixtures/claude/screens/2.1.357-mode-*.ans).
  */
+import { launchAllowsBypass, launchPermissionMode } from './launch.ts';
 import type { PermissionMode } from './new-choices.ts';
 import type { ScreenRow } from './prompt-screen.ts';
 
@@ -56,17 +57,6 @@ export function readLiveMode(rows: readonly ScreenRow[]): PermissionMode | null 
   return WORDS.find(([words]) => words.test(line))?.[1] ?? null;
 }
 
-/** Whether the launch allows bypassPermissions: then the cycle has it. */
-function allowsBypass(launch: readonly string[]): boolean {
-  return launch.some(
-    (word, at) =>
-      word === '--dangerously-skip-permissions' ||
-      word === '--allow-dangerously-skip-permissions' ||
-      word === '--permission-mode=bypassPermissions' ||
-      (word === '--permission-mode' && launch[at + 1] === 'bypassPermissions'),
-  );
-}
-
 /**
  * The modes Shift+Tab reaches from `current`, in the cycle's order: bypassPermissions only when the
  * launch allows it or it is on now, dontAsk only while it is on (the cycle leaves it for good). A
@@ -79,7 +69,18 @@ export function cycleModes(
   launch: readonly string[] | null,
   current: PermissionMode | null,
 ): PermissionMode[] {
-  const bypass = current === 'bypassPermissions' || allowsBypass(launch ?? []);
+  const bypass = current === 'bypassPermissions' || launchAllowsBypass(launch);
   const cycle = CYCLE.filter((mode) => mode !== 'bypassPermissions' || bypass);
   return current === 'dontAsk' ? ['dontAsk', ...cycle] : cycle;
+}
+
+/**
+ * Whether a mode the footer shows is one this launch can be in: a mode of its cycle, or dontAsk
+ * when the launch started in it. A restart writes only such a mode as its `--permission-mode`.
+ * @param launch the session's recorded launch command; null: none recorded
+ * @param mode the mode the footer shows
+ */
+export function launchReaches(launch: readonly string[] | null, mode: PermissionMode): boolean {
+  if (mode === 'dontAsk') return launchPermissionMode(launch) === 'dontAsk';
+  return cycleModes(launch, null).includes(mode);
 }

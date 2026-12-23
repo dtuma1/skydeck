@@ -56,8 +56,12 @@ export type RestartOutcome =
   | { kind: 'resumed'; launched: Launched }
   | { kind: 'not-resumed'; error: string };
 
-/** A restart's flags: in place of the recorded ones, given or made from the recorded launch. */
-export type RestartFlags = readonly string[] | ((launch: readonly string[] | null) => string[]);
+/**
+ * A restart's flags: in place of the recorded ones, given or made from the recorded launch; a
+ * made one may instead refuse the restart with its words, before anything is ended.
+ */
+export type RestartFlags =
+  readonly string[] | ((launch: readonly string[] | null) => string[] | { refusal: string });
 
 export interface Restarts {
   /** `flags`: this resume's flags in place of the recorded ones; null: a plain resume. Throws
@@ -104,7 +108,9 @@ export function createRestarts(deps: RestartDeps): Restarts {
     const checked = endings.check(termId, sessionId, DONE);
     if (!checked.ok) return { error: checked.error };
     const { row, holders } = checked;
-    const flags = typeof given === 'function' ? given(row.session.launch) : given;
+    const made = typeof given === 'function' ? given(row.session.launch) : given;
+    if (made !== null && 'refusal' in made) return { error: made.refusal };
+    const flags = made;
     const late = typeof given === 'function' && flags !== null ? flagsRefusal(flags) : null;
     if (late !== null) return { error: late };
     if (holders.length !== row.session.holders.length) return { error: ALSO_ELSEWHERE };

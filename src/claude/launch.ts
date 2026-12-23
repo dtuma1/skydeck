@@ -762,33 +762,55 @@ export function launchModel(launch: readonly string[] | null): string | null {
   return models.at(-1) ?? null;
 }
 
-/**
- * S2 12.6: the flags of the composer's model change, a restart in place of the recorded flags:
- * what a resume of `launch` passes on, without its `--model`, then `--model <model>`. With `mode`
- * (the mode the footer shows) also without its `--permission-mode` and
- * `--dangerously-skip-permissions`, then `--permission-mode <mode>`, and
- * `--allow-dangerously-skip-permissions` when the launch let the cycle reach bypassPermissions.
- */
-export function modelRestartFlags(
-  launch: readonly string[] | null,
-  model: string,
-  mode: string | null,
-): string[] {
-  const flags = parseLaunchArgs(launch === null ? [] : passedOnFlags(launch)).flatMap((item) =>
+/** The flags of a full launch command (program first), parsed. */
+function launchFlags(launch: readonly string[] | null): Extract<ParsedArg, { kind: 'flag' }>[] {
+  return parseLaunchArgs(launch?.slice(1) ?? []).flatMap((item) =>
     item.kind === 'flag' ? [item] : [],
   );
-  const bypass = flags.some(
+}
+
+/**
+ * Whether a full launch command lets Claude Code's cycle reach bypassPermissions:
+ * `--dangerously-skip-permissions`, `--allow-dangerously-skip-permissions` or
+ * `--permission-mode bypassPermissions`, as flags, not as the value of another flag.
+ */
+export function launchAllowsBypass(launch: readonly string[] | null): boolean {
+  return launchFlags(launch).some(
     (flag) =>
       flag.spec === SKIP_FLAG ||
       flag.spec === ALLOW_SKIP_FLAG ||
       (flag.spec === MODE_FLAG && flag.values[0] === 'bypassPermissions'),
   );
-  const dropped = mode === null ? [MODEL_FLAG] : [MODEL_FLAG, MODE_FLAG, SKIP_FLAG];
+}
+
+/** The value of the last `--permission-mode` of a full launch command; null: none. */
+export function launchPermissionMode(launch: readonly string[] | null): string | null {
+  const modes = launchFlags(launch).flatMap((flag) =>
+    flag.spec === MODE_FLAG && flag.values.length === 1 ? flag.values : [],
+  );
+  return modes.at(-1) ?? null;
+}
+
+/**
+ * S2 12.6: the flags of the composer's model change, a restart in place of the recorded flags:
+ * what a resume of `launch` passes on, without its `--model`, `--permission-mode` and
+ * `--dangerously-skip-permissions`, then `--model <model>` and `--permission-mode <mode>` (the mode
+ * the footer shows), and `--allow-dangerously-skip-permissions` when the launch allows bypass.
+ */
+export function modelRestartFlags(
+  launch: readonly string[] | null,
+  model: string,
+  mode: string,
+): string[] {
+  const flags = parseLaunchArgs(launch === null ? [] : passedOnFlags(launch)).flatMap((item) =>
+    item.kind === 'flag' ? [item] : [],
+  );
+  const dropped = [MODEL_FLAG, MODE_FLAG, SKIP_FLAG];
   const kept = flags.flatMap((flag) =>
     dropped.includes(flag.spec ?? undefined) ? [] : flag.tokens,
   );
-  if (mode === null) return [...kept, '--model', model];
-  const allow = bypass && !flags.some((flag) => flag.spec === ALLOW_SKIP_FLAG) ? [ALLOW_SKIP] : [];
+  const allowed = flags.some((flag) => flag.spec === ALLOW_SKIP_FLAG);
+  const allow = launchAllowsBypass(launch) && !allowed ? [ALLOW_SKIP] : [];
   return [...kept, ...allow, '--model', model, '--permission-mode', mode];
 }
 

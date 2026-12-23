@@ -59,6 +59,7 @@ export const SEND_REFUSALS: Readonly<Record<SendRefusal, string>> = {
 export type ModeRefusal =
   | SendRefusal
   | 'busy'
+  | 'no-state'
   | 'no-mode'
   | 'unreachable'
   | 'not-in-cycle'
@@ -71,6 +72,7 @@ export type ModeOutcome = { ok: true } | { ok: false; kind: ModeRefusal; error: 
 const MODE_REFUSALS: Readonly<Record<ModeRefusal, string>> = {
   ...SEND_REFUSALS,
   busy: 'Claude is working; change the mode once it is idle',
+  'no-state': "Claude's state is not known now; change the mode once it is idle",
   'no-mode': "the terminal does not show Claude's permission mode; look at it first",
   unreachable: 'Shift+Tab does not reach that mode in this session; nothing was pressed',
   'not-in-cycle': 'Shift+Tab does not reach that mode in this session; the mode is as it was',
@@ -79,18 +81,20 @@ const MODE_REFUSALS: Readonly<Record<ModeRefusal, string>> = {
   moved: 'the terminal changed while the mode was set; look at the terminal',
 };
 
-export type IdleRefusal = SendRefusal | 'busy';
+export type IdleRefusal = SendRefusal | 'busy' | 'no-state' | 'no-mode';
 
-/** The words of the model change's refusals: its own `busy`, else send's. */
+/** The words of the model change's refusals: its own `busy`, the mode's `no-mode`, else send's. */
 const MODEL_REFUSALS: Readonly<Record<IdleRefusal, string>> = {
   ...SEND_REFUSALS,
   busy: 'Claude is working; change the model once it is idle',
+  'no-state': "Claude's state is not known now; change the model once it is idle",
+  'no-mode': MODE_REFUSALS['no-mode'],
 };
 
-/** What `whenIdle` found: the terminal's session and the mode its footer shows (null: none). */
+/** What `whenIdle` found: the terminal's session and the mode its footer shows. */
 export interface IdleTerminal {
   sessionId: string;
-  mode: PermissionMode | null;
+  mode: PermissionMode;
 }
 
 /** Why a typed text was not sent: what the last look found. */
@@ -133,7 +137,7 @@ export interface Sends {
   send(term: string, text: string): Promise<SendOutcome>;
   /** Shift+Tab until the footer shows `mode`, only into an empty box of an idle Claude. */
   mode(term: string, mode: PermissionMode): Promise<ModeOutcome>;
-  /** Runs `job` only while Claude is idle and the box is empty, in the terminal's order. */
+  /** Runs `job` only while Claude is idle, the box is empty and the footer names a mode, in order. */
   whenIdle<T>(
     term: string,
     job: (idle: IdleTerminal) => Promise<T>,
@@ -150,7 +154,7 @@ interface Owner {
 
 type Look =
   | { refusal: SendRefusal }
-  | { owner: Owner; screen: PromptScreen; rows: ScreenRow[]; idle: boolean };
+  | { owner: Owner; screen: PromptScreen; rows: ScreenRow[]; status: string | null };
 
 function refused(kind: SendRefusal): SendOutcome {
   return { ok: false, kind, error: SEND_REFUSALS[kind] };
@@ -202,9 +206,15 @@ function stopOf(screen: PromptScreen): Stop {
   return screen.kind === 'unknown' ? 'screen' : 'unseen';
 }
 
+/** Why Claude is not idle for a mode or a model change: `busy`, or its state not known. */
+function notIdle(status: string | null): 'busy' | 'no-state' | null {
+  if (status === 'idle') return null;
+  return status === 'busy' ? 'busy' : 'no-state';
+}
+
 /** Why a mode change stops after a Shift+Tab whose screen refuses the next one. */
 function stepRefusal(kind: ModeRefusal): ModeRefusal {
-  return kind === 'no-mode' || kind === 'busy' ? 'moved' : kind;
+  return kind === 'no-mode' || kind === 'busy' || kind === 'no-state' ? 'moved' : kind;
 }
 
 /** Why a mode change stops after a Shift+Tab that left `was`; null: it goes on. */
@@ -244,7 +254,7 @@ export function createSends(deps: SendsDeps): Sends {
       owner: { sessionId, pid: info.program?.pid ?? null },
       screen: readPromptScreen(rows),
       rows,
-      idle: live.status === 'idle',
+      status: live.status,
     };
   }
 
@@ -314,7 +324,8 @@ export function createSends(deps: SendsDeps): Sends {
     if ('refusal' in seen) return seen.refusal;
     const owner = before(seen);
     if (typeof owner === 'string') return owner;
-    if (!seen.idle) return 'busy';
+    const idle = notIdle(seen.status);
+    if (idle !== null) return idle;
     const mode = readLiveMode(seen.rows);
     return mode === null ? 'no-mode' : { owner, mode };
   }
@@ -374,11 +385,18 @@ export function createSends(deps: SendsDeps): Sends {
   ): Promise<{ ok: true; value: T } | { ok: false; kind: IdleRefusal; error: string }> {
     const seen = await look(term);
     const owner = before(seen);
-    const kind = typeof owner === 'string' ? owner : 'busy';
-    if (typeof owner === 'string' || 'refusal' in seen || !seen.idle) {
-      return { ok: false, kind, error: MODEL_REFUSALS[kind] };
-    }
-    const value = await job({ sessionId: owner.sessionId, mode: readLiveMode(seen.rows) });
+    const refuse = (kind: IdleRefusal) => ({
+      ok: false as const,
+      kind,
+      error: MODEL_REFUSALS[kind],
+    });
+    if (typeof owner === 'string') return refuse(owner);
+    if ('refusal' in seen) return refuse(seen.refusal);
+    const idle = notIdle(seen.status);
+    if (idle !== null) return refuse(idle);
+    const mode = readLiveMode(seen.rows);
+    if (mode === null) return refuse('no-mode');
+    const value = await job({ sessionId: owner.sessionId, mode });
     return { ok: true, value };
   }
 

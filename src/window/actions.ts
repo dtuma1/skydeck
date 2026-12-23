@@ -30,6 +30,7 @@
  * session the store knows. No action carries a program or an argument list (S2 8.3).
  */
 import { modelRestartFlags, withNewChoices } from '../claude/launch.ts';
+import { launchReaches } from '../claude/live-mode.ts';
 import { statusProvider } from '../github.ts';
 import { RefError, SkydeckError } from '../platform/errors.ts';
 import type { Deck } from '../sessions/deck.ts';
@@ -186,6 +187,8 @@ const LINK_FAILED = {
   edge: 'the link could not be opened: Edge could not be started',
 } as const;
 const NOT_AN_ACTION = 'skydeck cannot do that action';
+const FOOTER_NOT_REACHED =
+  "the terminal shows a permission mode that this session's launch does not reach; look at it first";
 /** Issue #234: the acts that start programs with the server's environment (S2 5.2). */
 const STARTS_WITH_SERVER_ENV: ReadonlySet<ActMessage['kind']> = new Set([
   'new',
@@ -623,7 +626,9 @@ export function createActions(deps: ActionDeps): ActionHandler {
         const { model } = action;
         const ran = await deps.sends.whenIdle(action.term, (idle) =>
           restarts.restart(action.term, idle.sessionId, (launch) =>
-            modelRestartFlags(launch, model, idle.mode),
+            launchReaches(launch, idle.mode)
+              ? modelRestartFlags(launch, model, idle.mode)
+              : { refusal: FOOTER_NOT_REACHED },
           ),
         );
         return ran.ok ? restarted(ran.value) : refusal(ran.error);

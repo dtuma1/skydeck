@@ -66,7 +66,7 @@ describe('live modes', () => {
 
   test('a read without a mode keeps the last one; a launch that allows bypass offers it', async () => {
     const s = setup();
-    s.launches.set(S1, ['--allow-dangerously-skip-permissions']);
+    s.launches.set(S1, ['claude', '--allow-dangerously-skip-permissions']);
     s.footers.set(TERM_A, 'acceptEdits');
     s.modes.look();
     await settle();
@@ -122,7 +122,7 @@ describe('live modes', () => {
   test("the read once more takes the terminal's session as it is then, not as it was", async () => {
     const s = setup();
     s.watched.add(S2);
-    s.launches.set(S2, ['--allow-dangerously-skip-permissions']);
+    s.launches.set(S2, ['claude', '--allow-dangerously-skip-permissions']);
     s.footers.set(TERM_A, 'plan');
     s.modes.look();
     s.terminals = [terminal(TERM_A, S2)];

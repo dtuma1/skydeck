@@ -490,6 +490,7 @@ describe('mode: Shift+Tab until the footer shows the mode', () => {
       [{ live: () => ({ status: 'busy' }), screens: [modeBox('manual')] }, 'busy'],
       [{ live: () => ({ status: 'waiting' }), screens: [modeBox('manual')] }, 'waiting'],
       [{ live: () => null, screens: [modeBox('manual')] }, 'no-status'],
+      [{ live: () => ({ status: null }), screens: [modeBox('manual')] }, 'no-state'],
       [{ screens: [modeBox('manual', 'a draft')] }, 'draft'],
       [{ screens: [DIALOG] }, 'dialog'],
       [{ screens: [HISTORY] }, 'menu'],
@@ -578,10 +579,35 @@ describe('whenIdle: the model change runs only while Claude is idle and the box 
     assert.deepEqual(written, []);
   });
 
-  test('a footer without a mode: the job runs with null', async () => {
-    const seen: unknown[] = [];
-    await setup().sends.whenIdle(TERM, (idle) => Promise.resolve(seen.push(idle.mode)));
-    assert.deepEqual(seen, [null]);
+  test("a footer without a mode (the shortcuts panel, other words): refused with the mode's words, the job never runs", async () => {
+    let ran = false;
+    const outcome = await setup().sends.whenIdle(TERM, () => {
+      ran = true;
+      return Promise.resolve(null);
+    });
+    assert.deepEqual(outcome, {
+      ok: false,
+      kind: 'no-mode',
+      error: "the terminal does not show Claude's permission mode; look at it first",
+    });
+    assert.equal(ran, false);
+  });
+
+  test("Claude's state not known: its own refusal, not busy; the job never runs", async () => {
+    let ran = false;
+    const outcome = await setup({
+      screens: [modeBox('plan')],
+      live: () => ({ status: null }),
+    }).sends.whenIdle(TERM, () => {
+      ran = true;
+      return Promise.resolve(null);
+    });
+    assert.deepEqual(outcome, {
+      ok: false,
+      kind: 'no-state',
+      error: "Claude's state is not known now; change the model once it is idle",
+    });
+    assert.equal(ran, false);
   });
 
   test("a busy Claude, a draft, send's refusals: refused in plain words, the job never runs", async () => {

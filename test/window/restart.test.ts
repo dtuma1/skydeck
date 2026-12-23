@@ -596,7 +596,7 @@ describe('act restart: ended, then resumed as a plain resume', () => {
 
 describe('act model: a restart with the model, once Claude is idle and the box is empty', () => {
   /** Sends whose look found Claude idle with `mode` in the footer, or refused with `error`. */
-  const idleWith = (mode: PermissionMode | null, error?: string): ActionDeps['sends'] => ({
+  const idleWith = (mode: PermissionMode, error?: string): ActionDeps['sends'] => ({
     send: () => Promise.resolve({ ok: true }),
     mode: () => Promise.resolve({ ok: true }),
     async whenIdle(_term, job) {
@@ -628,21 +628,27 @@ describe('act model: a restart with the model, once Claude is idle and the box i
     ]);
   });
 
-  test('a footer without a mode: the recorded mode flags stay as they are', async (t) => {
+  test('a footer mode the launch does not reach (bypassPermissions without a bypass flag): refused, nothing ended', async (t) => {
     const d = running(t);
-    const h = harness(d, { sends: idleWith(null) });
-    const answer = h.act(model('haiku'));
-    await Promise.resolve();
-    await Promise.resolve();
-    h.hub.exitNow();
-    assert.equal((await answer).ok, true);
-    assert.deepEqual(h.specs[0]?.argv, [CLAUDE, '--resume', S1, '--model', 'haiku']);
+    const h = harness(d, { sends: idleWith('bypassPermissions') });
+    let result: unknown = 'pending';
+    void h.act(model('haiku')).then((answer) => {
+      result = answer;
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(
+      result,
+      refused(
+        "the terminal shows a permission mode that this session's launch does not reach; look at it first",
+      ),
+    );
+    nothingDone(d, h);
   });
 
   test('a busy Claude: refused in plain words, nothing ended', async (t) => {
     const d = running(t);
     const h = harness(d, {
-      sends: idleWith(null, 'Claude is working; change the model once it is idle'),
+      sends: idleWith('manual', 'Claude is working; change the model once it is idle'),
     });
     assert.deepEqual(
       await h.act(model('opus')),
