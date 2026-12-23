@@ -1003,9 +1003,11 @@ export async function launched(
     server?: StartOptions | ((d: ServerSandbox) => StartOptions);
     /** Modules served to the page in place of web/'s (pinModules); none by default. */
     modules?: Readonly<Record<string, string>>;
+    /** Recent folded at the start, as for a new user; unfolded by default. */
+    folded?: boolean;
   } = {},
 ): Promise<Launched> {
-  const page = await newPage(t, chromium);
+  const page = await newPage(t, chromium, { folded: options.folded === true });
   if (options.modules !== undefined) await pinModules(t, page, options.modules);
   await page.addInitScript(RECORDER);
   const problems = problemsOf(page);

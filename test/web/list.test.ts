@@ -19,6 +19,7 @@ import {
   rowText,
   sanitize,
   sectionText,
+  parseUnfolded,
 } from '../../web/list-text.js';
 
 const SEC = 1_000_000_000n;
@@ -1000,5 +1001,15 @@ describe("F32: the chip's words for the new levels (S2 12.3)", () => {
       text.chip?.tip,
       'o/r #1 · blocked\no/r #2 · green\no/r #3 · open\no/r #4 · comments',
     );
+  });
+});
+
+describe('the stored folds', () => {
+  test('parseUnfolded keeps the folding sections it names, in the list order, each once', () => {
+    assert.deepEqual(parseUnfolded(null), []);
+    assert.deepEqual(parseUnfolded(''), []);
+    assert.deepEqual(parseUnfolded('week'), ['week']);
+    assert.deepEqual(parseUnfolded('earlier,week,week'), ['week', 'earlier']);
+    assert.deepEqual(parseUnfolded('open,parked,Week, earlier'), []);
   });
 });

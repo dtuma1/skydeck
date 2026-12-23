@@ -76,6 +76,8 @@ const SHORT_ID_LENGTH = 8;
 
 type SectionName = SectionPayload['name'];
 const SECTIONS: readonly SectionName[] = ['open', 'parked', 'week', 'earlier'];
+/** The sections that fold as a whole, folded unless the view unfolds them (S2 12.1). */
+const FOLDS: ReadonlySet<SectionName> = new Set(['week', 'earlier']);
 
 /** One row of the message and what places it. */
 interface Entry {
@@ -506,7 +508,7 @@ function stacked(
  *   the rules above, whatever else holds.
  * - Sections (S2 12.1, `sectionOf`): Open, Parked (F44: every row parked now, running or not,
  *   whatever its age, the most recently parked first; never folded as a whole), Recent (key
- *   `week`), Earlier; Earlier folded unless the view unfolds it or a word is typed (S2 12.8), a
+ *   `week`), Earlier; Recent and Earlier each folded unless the view unfolds it or a word is typed (S2 12.8), a
  *   folded one with its count and time span and no rows. A row under Parked has no `slot`, and
  *   neither has its terminal in `terminals` (F44, `parkedTerminals`); Open's order never holds it.
  * - Search (S2 12.8, plan E2–E5, F35): the view's words (`searchWords` of `filter`) and chips
@@ -531,7 +533,7 @@ function stacked(
  * - `selected` is the resume card given only when it is the card of the view's selected session.
  * - `selectedRow` (S2 12.9, plan E13) is the payload of the row of the view's selected session as
  *   the sections would carry it, its `stack` null, also when they leave it out (a filter, the
- *   chips, done hidden, a folded Earlier); null when nothing is selected or the session is not
+ *   chips, done hidden, a folded Recent or Earlier); null when nothing is selected or the session is not
  *   listed even with done ones shown.
  * - Attention (S2 12.4, plan B7): a row's `attention` is `attentionOf` over `input.attention`, and
  *   its `needsYou` (F44) is whether it counts as needing you: `attention` set and not parked (a
@@ -559,8 +561,9 @@ export function buildListMessage(
   const searching = words.length > 0;
   const doneChip = chips.includes('done');
   const unfolded = new Set(view.unfolded);
-  // Earlier as the view has it once the filter is cleared; during a typed search nothing is folded.
-  const earlierFolded = !unfolded.has('earlier');
+  // Recent and Earlier as the view has them once the filter is cleared; during a typed search
+  // nothing is folded.
+  const foldedOnce = (name: SectionName): boolean => FOLDS.has(name) && !unfolded.has(name);
   const switching = typeof view.switcher === 'string';
 
   const counts = {
@@ -643,7 +646,8 @@ export function buildListMessage(
       if (!searching || !matches) {
         if (!matches) hiddenBy.push('filter');
         if (!listed && !(matches && doneChip)) hiddenBy.push('done');
-        if (name === 'earlier' && earlierFolded) hiddenBy.push('folded');
+        if (name === 'week' && foldedOnce(name)) hiddenBy.push('week-folded');
+        if (name === 'earlier' && foldedOnce(name)) hiddenBy.push('folded');
       }
       switchable.push({ entry, open, parked: name === 'parked', hiddenBy });
     }
@@ -657,8 +661,8 @@ export function buildListMessage(
   const sections = SECTIONS.map((name) => {
     const entries = shown.get(name) ?? [];
     entries.sort(name === 'open' ? byOpenRank : name === 'parked' ? compareParked : compareRecent);
-    // Only Earlier folds as a whole (F44: Parked never does; its blocks close as any).
-    const folded = name === 'earlier' && !searching && earlierFolded;
+    // Only Recent and Earlier fold as a whole (F44: Parked never does; its blocks close as any).
+    const folded = !searching && foldedOnce(name);
     if (!folded) {
       // G5: also a row a closed block hides, so that `needYou` does not move with the blocks.
       for (const { payload } of entries) {

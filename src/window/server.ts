@@ -234,8 +234,14 @@ export function keepAliveNotices(): (state: KeepAlivePayload) => {
   };
 }
 
-/** B12: the view the notifier judges "needs you" over: a page without a filter, Earlier unfolded. */
-const NOTIFIER_VIEW = { filter: '', unfolded: ['earlier'], showDone: false, selected: null };
+/** B12: the view the notifier judges "needs you" over: a page without a filter, Recent and
+ *  Earlier unfolded. */
+const NOTIFIER_VIEW = {
+  filter: '',
+  unfolded: ['week', 'earlier'],
+  showDone: false,
+  selected: null,
+};
 
 /** Stage B's parts of the server (plan B 2.7): what `runServer` wires into the tick and the pages. */
 export interface AttentionParts {

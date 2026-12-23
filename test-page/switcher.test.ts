@@ -1381,7 +1381,7 @@ async function pickCases(t: TestContext, chromium: Browser): Promise<void> {
         ['unfolded'],
         'one view, and it changes only unfolded',
       );
-      assert.deepEqual((await lastView(page))['unfolded'], ['earlier']);
+      assert.deepEqual((await lastView(page))['unfolded'], ['week', 'earlier']);
       await healthy(l);
     },
   );
@@ -1822,7 +1822,8 @@ async function scriptedPickCases(t: TestContext, chromium: Browser): Promise<voi
         () =>
           w.sent.some(
             (message) =>
-              message['t'] === 'view' && JSON.stringify(message['unfolded']) === '["earlier"]',
+              message['t'] === 'view' &&
+              JSON.stringify(message['unfolded']) === '["week","earlier"]',
           ),
         'the page unfolds Earlier',
       );

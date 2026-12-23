@@ -699,7 +699,7 @@ export async function openPage(
     theme: options.theme ?? { fg: '#ffffff', bg: '#000000' },
   });
   if (options.view === true) {
-    client.send({ t: 'view', filter: '', unfolded: [], showDone: false, selected: null });
+    client.send({ t: 'view', filter: '', unfolded: ['week'], showDone: false, selected: null });
     const list = await client.nextText('the first list');
     assert.equal(list.t, 'list');
   }

@@ -96,7 +96,7 @@ import { serverNow } from './format.js';
 import { createHelp } from './help.js';
 import { cancels, listKey, switcherKey, windowChord } from './keys.js';
 import { createList } from './list.js';
-import { holdsNoSession } from './list-text.js';
+import { holdsNoSession, storedUnfolded } from './list-text.js';
 import { createListWidth } from './list-width.js';
 import { newFormDefaults } from './new-form-text.js';
 import { createNotifications } from './notify.js';
@@ -238,7 +238,7 @@ const state = {
   mru: [],
   view: {
     filter: '',
-    unfolded: /** @type {string[]} */ ([]),
+    unfolded: storedUnfolded(),
     showDone: false,
     chips: /** @type {SearchChip[]} */ ([]),
     closed: /** @type {ClosedBlock[]} */ ([]),

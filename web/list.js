@@ -53,6 +53,7 @@ import { createListDrag } from './list-drag.js';
 import { serverNow } from './format.js';
 import {
   countsText,
+  FOLDS,
   footerText,
   holdsNoSession,
   NO_SESSION,
@@ -60,6 +61,8 @@ import {
   rowText,
   sanitize,
   sectionText,
+  storedUnfolded,
+  storeUnfolded,
 } from './list-text.js';
 import { blockInfo, MAY_START } from './pane.js';
 import { captionNeedText } from './search-text.js';
@@ -337,9 +340,15 @@ function paintStack(row, stack) {
 }
 
 /**
- * A section header's elements, made once (S2 12.1): Earlier's fold arrow (drawn by list.css), the
+ * @param {string} name
+ * @returns {name is typeof FOLDS[number]}
+ */
+const folds = (name) => FOLDS.some((one) => one === name);
+
+/**
+ * A section header's elements, made once (S2 12.1): a folding section's arrow (list.css), the
  * section's mark (follow-up F17: a small bar in its colour, decoration only, so neither announced
- * nor a control of its own), the title, the count and a folded Earlier's span.
+ * nor a control of its own), the title, the count and a folded section's span.
  * @param {SectionPayload['name']} name
  */
 function makeHeader(name) {
@@ -502,9 +511,10 @@ export function createList(root, hooks) {
    *  @type {Caption | null} */
   let selectedCaption = null;
   let showDone = false;
-  /** Whether the page's view unfolds Earlier (`unfolded`): only the list sends it, app.js starts
-   *  with none, so the list knows it as it knows `showDone` (reveal sends only what changes). */
-  let earlierUnfolded = false;
+  /** The sections the page's view unfolds (`unfolded`): only the list sends it, app.js starts
+   *  with none, so the list knows it as it knows `showDone` (reveal sends only what changes).
+   *  @type {Set<string>} */
+  const unfolded = new Set(storedUnfolded());
   /** When `current` arrived (performance.now()), to count its ages on (A18). */
   let receivedAt = 0;
   /** The section the selected row was drawn in, to scroll to it when it moves to another. */
@@ -786,11 +796,11 @@ export function createList(root, hooks) {
     let header = headers.get(name);
     if (header === undefined) {
       const made = makeHeader(name);
-      if (name === 'earlier') {
+      if (folds(name)) {
         made.root.addEventListener('click', () => {
-          const section = current?.sections.find((candidate) => candidate.name === 'earlier');
+          const section = current?.sections.find((candidate) => candidate.name === name);
           if (section !== undefined) {
-            fold(!section.folded);
+            fold(!section.folded, name);
           }
         });
       }
@@ -1122,6 +1132,16 @@ export function createList(root, hooks) {
       });
       captionsAt(section.rows.length);
     }
+    let tail = lines.length;
+    while (tail > 0 && lines[tail - 1]?.dataset.folded === 'true') {
+      tail -= 1;
+    }
+    for (const [at, line] of lines.entries()) {
+      if (line.classList.contains('list-section')) {
+        setData(line, 'pin', at < tail ? '' : String(lines.length - 1 - at));
+        setData(line, 'tail', String(at === tail));
+      }
+    }
     if (noSession) {
       lines.push(none);
     }
@@ -1325,33 +1345,53 @@ export function createList(root, hooks) {
   };
 
   /**
-   * Folds or unfolds Earlier (S2 12.1: the only section that folds). Folding it with the
+   * Folds or unfolds Recent or Earlier (S2 12.1: the sections that fold). Folding one with the
    * selection inside — a row, or a caption (F9) — selects the line above it that can hold the
-   * selection (a row, or a closed caption), so that the selection stays on what the list shows.
+   * selection (a row, or a closed caption), else the line below it, so that the selection stays
+   * on what the list shows.
    * @param {boolean} folded
+   * @param {string | undefined} name
    */
-  const fold = (folded) => {
-    const earlier = current?.sections.find((section) => section.name === 'earlier');
+  const fold = (folded, name) => {
+    const section = current?.sections.find((one) => one.name === name);
     // During a typed search every section is unfolded (S2 12.8, E5): nothing folds, and the
     // selection stays on its row, which stays shown. Chips alone fold as without them (F35).
-    if (earlier === undefined || searching()) {
+    if (name === undefined || section === undefined || !folds(name) || searching()) {
       return;
     }
     const inside =
-      selectedCaption?.section === 'earlier' ||
-      hiddenFirst()?.section === 'earlier' ||
-      (selected !== null && earlier.rows.some((row) => row.id === selected));
+      selectedCaption?.section === name ||
+      hiddenFirst()?.section === name ||
+      (selected !== null && section.rows.some((row) => row.id === selected));
     if (folded && inside) {
-      const before = stops()
-        .filter((stop) => stop.section !== 'earlier')
-        .at(-1);
-      if (before !== undefined) {
-        selectStop(before);
+      const all = stops();
+      const first = all.findIndex((stop) => stop.section === name);
+      const other = all[first - 1] ?? all.find((stop) => stop.section !== name);
+      if (other !== undefined) {
+        selectStop(other);
       }
     }
-    earlierUnfolded = !folded;
-    hooks.view({ unfolded: folded ? [] : ['earlier'] });
+    if (folded) {
+      unfolded.delete(name);
+    } else {
+      unfolded.add(name);
+    }
+    const names = FOLDS.filter((one) => unfolded.has(one));
+    storeUnfolded(names);
+    hooks.view({ unfolded: names });
   };
+
+  /** What ← folds: the last open section that folds, Earlier before Recent. @returns {string | undefined} */
+  const foldTarget = () =>
+    FOLDS.findLast((name) =>
+      current?.sections.some((one) => one.name === name && !one.folded && one.count > 0),
+    );
+
+  /** What → unfolds: the first folded section, Recent before Earlier. @returns {string | undefined} */
+  const unfoldTarget = () =>
+    FOLDS.find((name) =>
+      current?.sections.some((one) => one.name === name && one.folded && one.count > 0),
+    );
 
   /** How many rows a page is: those the list's body shows, less one. */
   const pageRows = () => {
@@ -1395,19 +1435,19 @@ export function createList(root, hooks) {
         return;
       }
       case 'fold': {
-        // F9: ← on a selected caption does what ← on a closed head did, it folds Earlier (inside
-        // Earlier the line above is selected) — but an auto-repeat does nothing there (ruled (d)):
-        // a held ← that has just closed a block must not go on to fold Earlier and select a
+        // F9: ← on a selected caption does what ← on a closed head did, it folds a section
+        // (`foldTarget`; inside it the line above is selected) — but an auto-repeat does nothing
+        // there (ruled (d)): a held ← that has just closed a block must not go on to fold it and select a
         // session the user did not choose.
         if (selectedCaption !== null) {
           if (!repeat) {
-            fold(true);
+            fold(true, foldTarget());
           }
           return;
         }
         // E7, F9: ← on any session of an open card closes the block and selects its caption (a
         // group the server would refuse: nothing, the block stays open; an unreported terminal
-        // holding it open: the key bar says why); otherwise ← folds Earlier, as in stage A. On a
+        // holding it open: the key bar says why); otherwise ← folds `foldTarget`'s section. On a
         // selected FIRST session the list does not draw yet (review 2's S1: → then ←, before the
         // list that draws the block open), ← closes the block again and selects its caption, as
         // ← on that session will once it is drawn — never a fold that leaves it hidden.
@@ -1439,17 +1479,17 @@ export function createList(root, hooks) {
             }
           }
         } else {
-          fold(true);
+          fold(true, foldTarget());
         }
         return;
       }
       case 'unfold': {
         // F9: → on a selected caption opens its block and selects its first session; otherwise →
-        // unfolds Earlier, as in stage A (on a session of an open card too).
+        // unfolds the first folded section, Recent before Earlier (on a session of an open card too).
         if (selectedCaption !== null) {
           openCaption(selectedCaption.section, selectedCaption.group, 'key');
         } else {
-          fold(false);
+          fold(false, unfoldTarget());
         }
         return;
       }
@@ -1501,7 +1541,8 @@ export function createList(root, hooks) {
   /**
    * E10: changes the list's view so that it shows a row the switcher picked, as the row's
    * `hiddenBy` says — `filter`: the field and the chips cleared; `done`: Show done on; `folded`:
-   * Earlier unfolded. One `view` with every field that changed, none when nothing did. Task 98
+   * Earlier unfolded; `week-folded`: Recent unfolded. One `view` with every field that changed,
+   * none when nothing did. Task 98
    * calls it.
    * @param {readonly HiddenBy[]} hiddenBy
    */
@@ -1522,9 +1563,16 @@ export function createList(root, hooks) {
       showDone = true;
       change.showDone = true;
     }
-    if (hiddenBy.includes('folded') && !earlierUnfolded) {
-      earlierUnfolded = true;
-      change.unfolded = ['earlier'];
+    const opens = [
+      ...(hiddenBy.includes('week-folded') ? ['week'] : []),
+      ...(hiddenBy.includes('folded') ? ['earlier'] : []),
+    ].filter((name) => !unfolded.has(name));
+    if (opens.length > 0) {
+      for (const name of opens) {
+        unfolded.add(name);
+      }
+      change.unfolded = FOLDS.filter((one) => unfolded.has(one));
+      storeUnfolded(change.unfolded);
     }
     if (Object.keys(change).length > 0) {
       chipsView.render(chips, showDone);

@@ -37,6 +37,14 @@
   overflow: auto;
   padding-bottom: 10px;
   scrollbar-width: thin;
+  display: flex;
+  flex-direction: column;
+}
+.list-body > * {
+  flex: none;
+}
+.list-body:has(> .list-section[data-tail='true']) {
+  padding-bottom: 0;
 }
 .list-empty {
   padding: 20px;
@@ -55,7 +63,7 @@
   margin-top: 4px;
 }
 
-/* Section headers: Open, Recent (key `week`), Earlier (folded by default: its count and span).
+/* Section headers: Open, Recent (key `week`), Earlier (the two folded by default: count and span).
    Each is a band (S2 12.1, follow-up F17): across the whole list column, edge to edge and square,
    on the page's --bg (sunken against the list's --panel, and stronger than the cards' edges), a
    line above and below, 28 px high with them — within 1 px of the header it replaced (27.85 px),
@@ -63,7 +71,7 @@
    under it.
    Sticky and opaque: nothing of a row or a card shows through a stuck band. Before the title the
    section's mark, then the title in capitals (Open and Recent --text, Earlier --dim), its count
-   dim, and a folded Earlier's span at the right end. */
+   dim, and a folded section's span at the right end. */
 .list-section {
   position: sticky;
   top: 0;
@@ -83,21 +91,36 @@
   text-transform: uppercase;
   user-select: none;
 }
-/* Earlier's fold arrow, in the same 10 px on every band, so that the marks and the titles line up;
+/* The fold arrow of Recent and Earlier, in the same 10 px on every band, so that the marks and the titles line up;
    the gap after it keeps the arrow apart from the mark. */
 .section-twist {
   flex: none;
   width: 10px;
 }
+.list-section[data-section='week'] {
+  cursor: pointer;
+}
 .list-section[data-section='earlier'] {
   color: var(--dim);
   cursor: pointer;
 }
+.list-section[data-section='week'] .section-twist::before {
+  content: '▾';
+}
 .list-section[data-section='earlier'] .section-twist::before {
   content: '▾';
 }
-.list-section[data-section='earlier'][data-folded='true'] .section-twist::before {
+.list-section[data-folded='true'] .section-twist::before {
   content: '▸';
+}
+.list-section[data-tail='true'] {
+  margin-top: auto;
+}
+.list-section[data-pin='0'] {
+  bottom: 0;
+}
+.list-section[data-pin='1'] {
+  bottom: 27px;
 }
 /* The mark: a small bar in the section's strength — Open the accent, Parked and Recent --dim,
    Earlier --faint. */

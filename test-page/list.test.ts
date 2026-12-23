@@ -181,6 +181,17 @@ async function headers(page: Page): Promise<string[]> {
   );
 }
 
+/** Waits until the headers drawn are `want`. */
+async function untilHeaders(page: Page, want: string[]): Promise<void> {
+  const deadline = performance.now() + PAGE_WAIT_MS;
+  for (;;) {
+    const now = await headers(page);
+    if (JSON.stringify(now) === JSON.stringify(want)) return;
+    if (performance.now() > deadline) assert.deepEqual(now, want);
+    await sleep(50);
+  }
+}
+
 /**
  * The tooltips the headers carry (F5): `<section> <class of the element>: <its tooltip>` for the
  * header and every element in it whose `title` is not empty, so that a header with none adds
@@ -401,9 +412,10 @@ async function scripted(
   chromium: Browser,
   answer: (view: Record<string, unknown>) => Record<string, unknown>,
   fill: number,
+  folded = false,
 ): Promise<Scripted> {
   const secret = new Uint8Array(32).fill(fill);
-  const page = await newPage(t, chromium);
+  const page = await newPage(t, chromium, { folded });
   await page.addInitScript(() => {
     // The page's own console errors and uncaught errors, for the test to assert on.
     Reflect.set(globalThis, 'pageErrors', []);
@@ -779,9 +791,9 @@ test('the list', async (t) => {
   const chromium = await browser(t);
 
   await t.test(
-    'sections and their order as the server sent them; Earlier folded with its count and span, ← and → fold and unfold it; a hostile title appears as text',
+    'sections and their order as the server sent them; Recent and Earlier folded with their count and span, → and ← unfold and fold them, the choice kept over a reload; a hostile title appears as text',
     async (t) => {
-      const l = await launched(t, chromium);
+      const l = await launched(t, chromium, { folded: true });
       const { page, d } = l;
       const hostile = '<img src=x onerror="window.pwned=1">';
       session(d, S1, 2n * MIN, [{ type: 'custom-title', customTitle: hostile }]);
@@ -789,44 +801,38 @@ test('the list', async (t) => {
       session(d, S3, 20n * DAY);
       session(d, S4, 30n * DAY);
 
-      // Recent, the most recent first; Earlier folded: its header only, with its count and span.
-      await untilDrawn(page, (rows) => rows.length === 2, 'two rows of Recent');
+      await untilHeaders(page, [
+        'open Open 0',
+        'week Recent 2 2m–2d ago',
+        'earlier Earlier 2 20d–30d ago',
+      ]);
       await healthy(page, l.problems);
+      assert.deepEqual(await drawnIds(page), []);
+      assert.deepEqual(await headerTips(page), [
+        'week section-title: last active in the last 7 days',
+      ]);
+
+      // → unfolds Recent first (a view round trip), Earlier stays folded.
+      await toZone(page, 'list');
+      await mark(page, 'unfold');
+      await page.keyboard.press('ArrowRight');
+      await untilDrawn(page, (rows) => rows.length === 2, 'Recent unfolded');
       assert.deepEqual(await drawnIds(page), [S1, S2]);
       assert.deepEqual(
         (await drawn(page)).map((row) => row.section),
         ['week', 'week'],
       );
-      assert.deepEqual(await headers(page), [
-        'open Open 0',
-        'week Recent 2',
-        'earlier Earlier 2 20d–30d ago',
-      ]);
-      // F5: the key `week` reaches the page (`data-section` above) and its header is titled
-      // Recent, with the exact meaning one hover away; the other two headers carry no tooltip.
-      assert.deepEqual(await headerTips(page), [
-        'week section-title: last active in the last 7 days',
-      ]);
+      assert.ok((await sentAfter(page, 'unfold')).includes('view'));
       const [first] = await drawn(page);
       assert.equal(first?.title, hostile);
       assert.equal(await page.locator('#list img').count(), 0, 'no element made from the title');
       assert.equal(await page.evaluate(() => Reflect.get(globalThis, 'pwned')), undefined);
 
-      // → unfolds Earlier (a view round trip), ← folds it again.
-      await toZone(page, 'list');
-      await mark(page, 'unfold');
+      // A second → unfolds Earlier.
       await page.keyboard.press('ArrowRight');
       await untilDrawn(page, (rows) => rows.length === 4, 'Earlier unfolded');
       assert.deepEqual(await drawnIds(page), [S1, S2, S3, S4]);
-      assert.deepEqual(
-        (await drawn(page)).map((row) => row.section),
-        ['week', 'week', 'earlier', 'earlier'],
-      );
       assert.deepEqual(await headers(page), ['open Open 0', 'week Recent 2', 'earlier Earlier 2']);
-      assert.deepEqual(await headerTips(page), [
-        'week section-title: last active in the last 7 days',
-      ]);
-      assert.ok((await sentAfter(page, 'unfold')).includes('view'));
 
       // ← with the selection in Earlier: the selection moves to the row above it, then it folds.
       await clickRow(page, S4);
@@ -838,7 +844,88 @@ test('the list', async (t) => {
         'week Recent 2',
         'earlier Earlier 2 20d–30d ago',
       ]);
+
+      // The page keeps the choice: after a reload Recent is open and Earlier folded.
+      await page.reload();
+      await untilDrawn(page, (rows) => rows.length === 2, 'Recent open after the reload');
+      assert.deepEqual(await drawnIds(page), [S1, S2]);
+
+      // ← with the selection in Recent folds Recent; nothing is drawn, and the reload keeps it.
+      await clickRow(page, S1);
+      await page.keyboard.press('ArrowLeft');
+      await untilDrawn(page, (rows) => rows.length === 0, 'Recent folded again');
+      await page.reload();
+      await untilHeaders(page, [
+        'open Open 0',
+        'week Recent 2 2m–2d ago',
+        'earlier Earlier 2 20d–30d ago',
+      ]);
+      assert.deepEqual(await drawnIds(page), []);
       await healthy(page, l.problems);
+    },
+  );
+
+  await t.test(
+    'folded Recent and Earlier at the end of the list sit at its bottom, in a short list and a long one; an opened Recent goes back to its place and Earlier stays at the bottom',
+    async (t) => {
+      let open = 2;
+      const answer = (view: Record<string, unknown>): Record<string, unknown> => {
+        const unfolded = Array.isArray(view['unfolded']) ? view['unfolded'] : [];
+        const list = bandList(open, 3, 'folded');
+        const sections = list['sections'] as SectionPayload[];
+        const week = sections.find((one) => one.name === 'week');
+        if (week !== undefined && !unfolded.includes('week')) {
+          Object.assign(week, { folded: true, firstNs: ago(3n * MIN), lastNs: ago(MIN), rows: [] });
+        }
+        return list;
+      };
+      const s = await scripted(t, chromium, answer, 49, true);
+      await untilDrawn(s.page, (rows) => rows.length === 2, "Open's rows");
+      const bottomOf = async () => {
+        const { column, bands: drawnBands } = await bands(s.page);
+        const at = (name: string) => drawnBands.find((band) => band.section === name);
+        return { column, open: at('open'), week: at('week'), earlier: at('earlier') };
+      };
+      const short = await bottomOf();
+      assert.ok(
+        short.open !== undefined && short.week !== undefined && short.earlier !== undefined,
+      );
+      assert.ok(
+        Math.abs(short.column.bottom - short.earlier.bottom) < 0.5,
+        `Earlier at the bottom (${short.earlier.bottom}, ${short.column.bottom})`,
+      );
+      assert.ok(
+        Math.abs(short.week.bottom - 1 - short.earlier.top) < 0.5,
+        'Recent right above Earlier',
+      );
+      assert.ok(short.week.top - short.open.bottom > 28 * 2, 'free space above Recent');
+
+      await s.page.locator('#list .list-section[data-section="week"]').click();
+      await untilDrawn(s.page, (rows) => rows.length === 5, 'Recent opened');
+      const opened = await bottomOf();
+      assert.ok(opened.week !== undefined && opened.earlier !== undefined);
+      assert.ok(opened.week.top < short.week.top - 28, 'Recent moved up to its place');
+      assert.ok(
+        Math.abs(opened.column.bottom - opened.earlier.bottom) < 0.5,
+        `Earlier still at the bottom (${opened.earlier.bottom}, ${opened.column.bottom})`,
+      );
+
+      await s.page.locator('#list .list-section[data-section="week"]').click();
+      open = 40;
+      await s.page.locator('#list .list-section[data-section="earlier"]').click();
+      await s.page.locator('#list .list-section[data-section="earlier"]').click();
+      await untilDrawn(s.page, (rows) => rows.length === 40, "a long Open's rows");
+      const long = await bottomOf();
+      assert.ok(long.week !== undefined && long.earlier !== undefined);
+      assert.ok(
+        Math.abs(long.column.bottom - long.earlier.bottom) < 0.5,
+        `Earlier stuck at the bottom edge while the list is scrolled to its top (${long.earlier.bottom}, ${long.column.bottom})`,
+      );
+      assert.ok(
+        Math.abs(long.week.bottom - 1 - long.earlier.top) < 0.5,
+        'Recent stuck right above it',
+      );
+      assert.deepEqual(await s.page.evaluate(() => Reflect.get(globalThis, 'pageErrors')), []);
     },
   );
 
@@ -1335,32 +1422,43 @@ test('the list', async (t) => {
         'no resume after a first click on blank space',
       );
 
-      // The Earlier header: its first click unfolds Earlier, the list that answers moves the row
-      // clicked before under the pointer.
+      // The Earlier header, folded at the bottom of the list: its first click unfolds Earlier, and
+      // the list that answers moves the row clicked before under the pointer. A first round finds
+      // the row of Earlier that comes under the header; in the second, Recent shows that row while
+      // Earlier is folded, and it is clicked first.
+      const old = bandIds(5, 30).map((id, i) =>
+        fullRow(id, { lastActivityNs: ago(9n * DAY + BigInt(i) * MIN) }),
+      );
+      let moved: string | null = null;
       const t2 = await scripted(
         t,
         chromium,
         (view) =>
           Array.isArray(view['unfolded']) && view['unfolded'].includes('earlier')
-            ? fullList({
-                week: [fullRow(S4, { lastActivityNs: ago(SEC) }), fullRow(S1), fullRow(S2)],
-                earlier: [fullRow(S3, { lastActivityNs: ago(9n * DAY) })],
-              })
-            : fullList({ week: [fullRow(S1), fullRow(S2)], earlier: 'folded' }),
+            ? fullList({ week: [fullRow(S1), fullRow(S2)], earlier: old })
+            : fullList({
+                week: [fullRow(S1), fullRow(S2), ...old.filter((row) => row.id === moved)],
+                earlier: 'folded',
+              }),
         43,
       );
       await untilDrawn(t2.page, (rows) => rows.length === 2, 'two rows, Earlier folded');
-      await t2.page.locator(`#list [data-id="${S2}"]`).click(); // an earlier single click on S2
-      await sleep(300);
-      const header = await t2.page
-        .locator('#list .list-section[data-section="earlier"]')
-        .boundingBox();
+      const earlierHeader = t2.page.locator('#list .list-section[data-section="earlier"]');
+      const header = await earlierHeader.boundingBox();
       assert.ok(header !== null);
       const hx = header.x + header.width / 2;
       const hy = header.y + header.height / 2;
+      await earlierHeader.click();
+      await untilDrawn(t2.page, (rows) => rows.length === 32, 'Earlier unfolded');
+      moved = await underPointer(t2.page, hx, hy);
+      assert.ok(moved !== null && old.some((row) => row.id === moved), 'a row of Earlier there');
+      await earlierHeader.click();
+      await untilDrawn(t2.page, (rows) => rows.length === 3, 'the row shown in Recent');
+      await t2.page.locator(`#list [data-id="${moved}"]`).click(); // an earlier single click
+      await sleep(300);
       await t2.page.mouse.click(hx, hy); // the first click, on the header: Earlier unfolds
-      await untilDrawn(t2.page, (rows) => rows.length === 4, 'Earlier unfolded, a row joined');
-      assert.equal(await underPointer(t2.page, hx, hy), S2, 'S2 moved under the pointer');
+      await untilDrawn(t2.page, (rows) => rows.length === 32, 'Earlier unfolded, the row moved');
+      assert.equal(await underPointer(t2.page, hx, hy), moved, 'the row moved under the pointer');
       before = t2.sent.length;
       await press2(t2.page);
       await sleep(500);
@@ -2011,7 +2109,14 @@ test('the list', async (t) => {
             assert.match(band.lines.left, /^0px none /, what);
             assert.match(band.lines.right, /^0px none /, what);
             assert.equal(band.radius, '0px', `${what}: square`);
-            assert.equal(band.margins, '0px', `${what}: no room around it`);
+            assert.equal(
+              band.margins,
+              band.section === 'earlier' ? band.margins : '0px',
+              `${what}: no room around it`,
+            );
+            if (band.section === 'earlier') {
+              assert.match(band.margins, /^(0px|[\d.]+px 0px 0px)$/, `${what}: room above only`);
+            }
             assert.equal(band.mark.colour, marks[band.section], `${what}: the mark's colour`);
             assert.ok(Math.abs(band.mark.right - band.mark.left - 3) < 0.01, `${what}: 3 px wide`);
             assert.ok(
