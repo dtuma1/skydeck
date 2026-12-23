@@ -450,9 +450,11 @@ function sectionPayload(
     }
   }
   const { rows, closedStacks } = folded ? { rows: [], closedStacks: [] } : drawn();
-  const needYou = folded ? entries.filter(({ payload }) => payload.needsYou === true).length : 0;
+  const needYouIds = folded
+    ? entries.filter(({ payload }) => payload.needsYou === true).map(({ row }) => row.id)
+    : [];
   return {
-    ...(needYou > 0 ? { needYou } : {}),
+    ...(needYouIds.length > 0 ? { needYouIds } : {}),
     name,
     folded,
     firstNs: firstNs === null ? null : String(firstNs),

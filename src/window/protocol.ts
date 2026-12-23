@@ -533,8 +533,8 @@ export interface SectionPayload {
    *  has a typed search (F35: `searching`; chips alone keep them), and when it has none. Always
    *  sent. */
   closedStacks: ClosedStackPayload[];
-  /** While folded, how many of its rows need you; absent is none. */
-  needYou?: number;
+  /** While folded, the ids of its rows that need you; absent is none. */
+  needYouIds?: string[];
 }
 /** `state`: a TerminalState of 2.5 (`reconnecting` shows S2 7.8's bar); `notReported`: S2 7.5's "started, not reported". */
 export interface TerminalPayload {

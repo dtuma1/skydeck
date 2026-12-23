@@ -611,9 +611,15 @@ const notifications = createNotifications(dom.notifyOn, {
       return;
     }
     const inBlock = state.list?.needYou?.order?.includes(id) ?? false;
-    if (rowOf(id) === undefined && !hasTerminal(id) && !inBlock) {
+    const folded = state.list?.sections.find(
+      (section) => section.folded && (section.needYouIds ?? []).includes(id),
+    );
+    if (rowOf(id) === undefined && !hasTerminal(id) && !inBlock && folded === undefined) {
       say('that session is hidden by the filter, the fold or a closed block');
       return;
+    }
+    if (folded !== undefined) {
+      list.reveal([folded.name === 'week' ? 'week-folded' : 'folded']);
     }
     select(id, 'chord');
   },

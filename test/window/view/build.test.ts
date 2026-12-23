@@ -1437,7 +1437,9 @@ test("needYou.order: the rows this page shows that need you, in B6's order", () 
 test('needYou on a folded section: how many of its rows need you; absent while open or none', () => {
   const { list, facts } = attentionWorld();
   const folded = buildListMessage(input({ rows: list, attention: facts, view: { unfolded: [] } }));
-  const needs = Object.fromEntries(folded.sections.map((one) => [one.name, one.needYou]));
+  const needs = Object.fromEntries(
+    folded.sections.map((one) => [one.name, one.needYouIds?.length]),
+  );
   assert.ok((needs['week'] ?? 0) > 0, 'Recent folded with rows that need you');
   assert.equal(needs['earlier'], 1);
   assert.equal(needs['open'], undefined);
@@ -1450,7 +1452,7 @@ test('needYou on a folded section: how many of its rows need you; absent while o
     input({ rows: list, attention: facts, view: { unfolded: ['week', 'earlier'] } }),
   );
   assert.deepEqual(
-    open.sections.map((one) => one.needYou),
+    open.sections.map((one) => one.needYouIds),
     open.sections.map(() => undefined),
   );
 });

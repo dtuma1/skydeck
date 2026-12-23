@@ -808,6 +808,12 @@ test('the list', async (t) => {
       ]);
       await healthy(page, l.problems);
       assert.deepEqual(await drawnIds(page), []);
+      const atTop = await bands(page);
+      const bottomBand = atTop.bands.find((band) => band.section === 'earlier');
+      assert.ok(
+        bottomBand !== undefined && Math.abs(atTop.column.bottom - bottomBand.bottom) < 0.5,
+        'with Open empty, Recent and Earlier sit at the bottom',
+      );
       assert.deepEqual(await headerTips(page), [
         'week section-title: last active in the last 7 days',
       ]);
@@ -880,7 +886,7 @@ test('the list', async (t) => {
             firstNs: ago(3n * MIN),
             lastNs: ago(MIN),
             rows: [],
-            needYou: 2,
+            needYouIds: [S1, S2],
           });
         }
         return list;
@@ -948,6 +954,17 @@ test('the list', async (t) => {
       assert.ok(
         last.y + last.height <= pinned.week.top + 0.5,
         `the selected row is above the stuck bands (${last.y + last.height}, ${pinned.week.top})`,
+      );
+      await s.page.evaluate(() => document.querySelector('#list .list-body')?.scrollTo(0, 0));
+      await s.page.locator('#list .list-section[data-section="week"]').click();
+      await untilDrawn(s.page, (rows) => rows.length === 43, 'Recent opened in a long list');
+      await sleep(300);
+      const shown = await bottomOf();
+      assert.ok(
+        shown.week !== undefined &&
+          shown.week.top >= shown.column.top - 0.5 &&
+          shown.week.bottom <= shown.column.bottom - 28,
+        `the opened Recent is in view (${shown.week?.top}–${shown.week?.bottom} in ${shown.column.top}–${shown.column.bottom})`,
       );
       assert.deepEqual(await s.page.evaluate(() => Reflect.get(globalThis, 'pageErrors')), []);
     },
@@ -2133,14 +2150,7 @@ test('the list', async (t) => {
             assert.match(band.lines.left, /^0px none /, what);
             assert.match(band.lines.right, /^0px none /, what);
             assert.equal(band.radius, '0px', `${what}: square`);
-            assert.equal(
-              band.margins,
-              band.section === 'earlier' ? band.margins : '0px',
-              `${what}: no room around it`,
-            );
-            if (band.section === 'earlier') {
-              assert.match(band.margins, /^(0px|[\d.]+px 0px 0px)$/, `${what}: room above only`);
-            }
+            assert.match(band.margins, /^(0px|[\d.]+px 0px 0px)$/, `${what}: room above only`);
             assert.equal(band.mark.colour, marks[band.section], `${what}: the mark's colour`);
             assert.ok(Math.abs(band.mark.right - band.mark.left - 3) < 0.01, `${what}: 3 px wide`);
             assert.ok(

@@ -516,6 +516,8 @@ export function createList(root, hooks) {
    *  app.js start from `storedUnfolded`, so the list knows it as it knows `showDone`.
    *  @type {Set<string>} */
   const unfolded = new Set(storedUnfolded());
+  /** The section the user just unfolded, until the list that draws it open comes. */
+  let opening = '';
   /** When `current` arrived (performance.now()), to count its ages on (A18). */
   let receivedAt = 0;
   /** The section the selected row was drawn in, to scroll to it when it moves to another. */
@@ -1068,7 +1070,7 @@ export function createList(root, hooks) {
       setTip(header.title, text.tip);
       setText(header.count, text.count);
       setText(header.span, text.span);
-      setText(header.need, section.folded ? captionNeedText(section.needYou ?? 0) : '');
+      setText(header.need, section.folded ? captionNeedText(section.needYouIds?.length ?? 0) : '');
       setData(header.root, 'folded', String(section.folded));
       lines.push(header.root);
       /**
@@ -1190,6 +1192,13 @@ export function createList(root, hooks) {
     place(body, lines);
     for (const block of cards) {
       place(block.root, block.kids);
+    }
+    const opened = headers.get(opening);
+    if (opened !== undefined && opened.root.dataset.folded === 'false') {
+      opening = '';
+      if (opened.root.getBoundingClientRect().bottom > body.getBoundingClientRect().bottom - 28) {
+        opened.root.scrollIntoView({ block: 'start' });
+      }
     }
 
     const foot = footShown ? footerText(list.doneHidden, showDone) : null;
@@ -1375,8 +1384,10 @@ export function createList(root, hooks) {
     }
     if (folded) {
       unfolded.delete(name);
+      opening = '';
     } else {
       unfolded.add(name);
+      opening = name;
     }
     const names = FOLDS.filter((one) => unfolded.has(one));
     storeUnfolded(names);

@@ -119,7 +119,7 @@
 .list-section[data-folded='true'] .section-twist::before {
   content: '▸';
 }
-.list-section[data-tail='true'] {
+.list-body > .list-section[data-tail='true'] {
   margin-top: auto;
 }
 .list-section[data-pin='0'] {
@@ -154,6 +154,10 @@
   text-transform: none;
 }
 .section-span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   margin-left: auto;
   color: var(--dim);
   font-weight: 400;
