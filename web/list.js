@@ -360,9 +360,10 @@ function makeHeader(name) {
   mark.setAttribute('aria-hidden', 'true');
   const title = element('section-title');
   const count = element('section-count');
+  const need = element('block-need');
   const span = element('section-span');
-  root.append(twist, mark, title, count, span);
-  return { root, title, count, span };
+  root.append(twist, mark, title, count, need, span);
+  return { root, title, count, need, span };
 }
 
 /**
@@ -511,8 +512,8 @@ export function createList(root, hooks) {
    *  @type {Caption | null} */
   let selectedCaption = null;
   let showDone = false;
-  /** The sections the page's view unfolds (`unfolded`): only the list sends it, app.js starts
-   *  with none, so the list knows it as it knows `showDone` (reveal sends only what changes).
+  /** The sections the page's view unfolds (`unfolded`): only the list sends it, and both it and
+   *  app.js start from `storedUnfolded`, so the list knows it as it knows `showDone`.
    *  @type {Set<string>} */
   const unfolded = new Set(storedUnfolded());
   /** When `current` arrived (performance.now()), to count its ages on (A18). */
@@ -1067,6 +1068,7 @@ export function createList(root, hooks) {
       setTip(header.title, text.tip);
       setText(header.count, text.count);
       setText(header.span, text.span);
+      setText(header.need, section.folded ? captionNeedText(section.needYou ?? 0) : '');
       setData(header.root, 'folded', String(section.folded));
       lines.push(header.root);
       /**

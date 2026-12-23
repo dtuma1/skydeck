@@ -46,6 +46,12 @@
 .list-body:has(> .list-section[data-tail='true']) {
   padding-bottom: 0;
 }
+.list-body:has(> .list-section[data-pin='0']) {
+  scroll-padding-bottom: 28px;
+}
+.list-body:has(> .list-section[data-pin='1']) {
+  scroll-padding-bottom: 55px;
+}
 .list-empty {
   padding: 20px;
   color: var(--faint);
@@ -142,6 +148,10 @@
   color: var(--dim);
   font-weight: 500;
   letter-spacing: 0;
+}
+.list-section .block-need {
+  letter-spacing: 0;
+  text-transform: none;
 }
 .section-span {
   margin-left: auto;
@@ -459,6 +469,9 @@
   border: 1px solid var(--card-edge);
   border-radius: 8px;
   background: var(--panel2);
+}
+.list-block + .list-block {
+  margin-top: 0;
 }
 .list-block[data-open='false'] {
   padding-bottom: 0;

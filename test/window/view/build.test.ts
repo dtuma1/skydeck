@@ -1434,6 +1434,27 @@ test("needYou.order: the rows this page shows that need you, in B6's order", () 
   assert.deepEqual(epsilon.needYou.order, [S5]);
 });
 
+test('needYou on a folded section: how many of its rows need you; absent while open or none', () => {
+  const { list, facts } = attentionWorld();
+  const folded = buildListMessage(input({ rows: list, attention: facts, view: { unfolded: [] } }));
+  const needs = Object.fromEntries(folded.sections.map((one) => [one.name, one.needYou]));
+  assert.ok((needs['week'] ?? 0) > 0, 'Recent folded with rows that need you');
+  assert.equal(needs['earlier'], 1);
+  assert.equal(needs['open'], undefined);
+  assert.equal(
+    folded.needYou.count,
+    folded.needYou.order.length + (needs['week'] ?? 0) + (needs['earlier'] ?? 0),
+    'every row that needs you is in the order or on a folded band',
+  );
+  const open = buildListMessage(
+    input({ rows: list, attention: facts, view: { unfolded: ['week', 'earlier'] } }),
+  );
+  assert.deepEqual(
+    open.sections.map((one) => one.needYou),
+    open.sections.map(() => undefined),
+  );
+});
+
 test('counts: a row that needs you is counted in needYou.count and in no field of counts', () => {
   const { list, facts } = attentionWorld();
   const without = buildListMessage(input({ rows: list }));

@@ -875,7 +875,13 @@ test('the list', async (t) => {
         const sections = list['sections'] as SectionPayload[];
         const week = sections.find((one) => one.name === 'week');
         if (week !== undefined && !unfolded.includes('week')) {
-          Object.assign(week, { folded: true, firstNs: ago(3n * MIN), lastNs: ago(MIN), rows: [] });
+          Object.assign(week, {
+            folded: true,
+            firstNs: ago(3n * MIN),
+            lastNs: ago(MIN),
+            rows: [],
+            needYou: 2,
+          });
         }
         return list;
       };
@@ -886,6 +892,10 @@ test('the list', async (t) => {
         const at = (name: string) => drawnBands.find((band) => band.section === name);
         return { column, open: at('open'), week: at('week'), earlier: at('earlier') };
       };
+      assert.equal(
+        await s.page.locator('#list .list-section[data-section="week"] .block-need').textContent(),
+        ' · 2 need you',
+      );
       const short = await bottomOf();
       assert.ok(
         short.open !== undefined && short.week !== undefined && short.earlier !== undefined,
@@ -924,6 +934,20 @@ test('the list', async (t) => {
       assert.ok(
         Math.abs(long.week.bottom - 1 - long.earlier.top) < 0.5,
         'Recent stuck right above it',
+      );
+      const firstRow = bandIds(1, 40)[0] ?? '';
+      const lastRow = bandIds(1, 40)[39] ?? '';
+      await s.page.locator(`#list [data-id="${firstRow}"]`).click();
+      await toZone(s.page, 'list');
+      await s.page.keyboard.press('End');
+      await sleep(400);
+      assert.equal(await selectedRow(s.page), lastRow, 'End selects the last row');
+      const last = await s.page.locator(`#list [data-id="${lastRow}"]`).boundingBox();
+      const pinned = await bottomOf();
+      assert.ok(last !== null && pinned.week !== undefined);
+      assert.ok(
+        last.y + last.height <= pinned.week.top + 0.5,
+        `the selected row is above the stuck bands (${last.y + last.height}, ${pinned.week.top})`,
       );
       assert.deepEqual(await s.page.evaluate(() => Reflect.get(globalThis, 'pageErrors')), []);
     },
