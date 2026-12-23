@@ -722,6 +722,33 @@ export function newSessionFlags(args: readonly string[]): FoundFlag[] {
   );
 }
 
+const PERMISSION_FLAGS = ['--permission-mode', '--dangerously-skip-permissions'].flatMap(
+  (name) => SPEC_BY_NAME.get(name) ?? [],
+);
+const MODEL_FLAG = SPEC_BY_NAME.get('--model');
+
+/**
+ * S2 12.6: the new form's flags with its picked mode and model in front, as
+ * `--permission-mode <mode>` and `--model <model>`. A flag the form's own flags already hold wins:
+ * the pick is then left out (`--permission-mode` or `--dangerously-skip-permissions` for the mode,
+ * `--model` for the model). The page's copy of this rule is `flagsChoices` (web/new-choices.js;
+ * test/web/new-choices.test.ts holds the two together).
+ */
+export function withNewChoices(
+  extra: readonly string[],
+  choices: { mode: string | null; model: string | null },
+): string[] {
+  const given = flagsIn(extra).map((found) => found.spec);
+  const front: string[] = [];
+  if (choices.mode !== null && !given.some((spec) => PERMISSION_FLAGS.includes(spec))) {
+    front.push('--permission-mode', choices.mode);
+  }
+  if (choices.model !== null && !given.some((spec) => spec === MODEL_FLAG)) {
+    front.push('--model', choices.model);
+  }
+  return [...front, ...extra];
+}
+
 const SETTINGS_FLAG = SPEC_BY_NAME.get('--settings');
 
 /**

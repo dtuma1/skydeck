@@ -601,7 +601,7 @@ export function createSettingsDialog(root, deps) {
         const words = row.entry.words;
         setOptions(
           /** @type {HTMLSelectElement} */ (row.control),
-          setting.choices,
+          setting.nullable ? ['', ...setting.choices] : setting.choices,
           (choice) => words[choice] ?? choice,
         );
       }

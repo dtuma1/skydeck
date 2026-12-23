@@ -61,6 +61,16 @@ test('new without options starts claude with only the new session id', async (t)
   assert.deepEqual(d.deck.store.allMeta(), []);
 });
 
+test("new does not use the window's new-session settings: no permission mode, no model", async (t) => {
+  const d = deck(t, { config: { window: { newMode: 'bypassPermissions', newModel: 'haiku' } } });
+  assert.equal(d.deck.config.window.newMode, 'bypassPermissions');
+  assert.equal(await main(['new', '--', '--verbose'], d.ctx), 0);
+  assert.equal(
+    handoff(d),
+    `cd -- ${shellQuote(d.platform.cwd)} || exit 1\nexec claude --session-id ${UUID1} --verbose\n`,
+  );
+});
+
 test('new --label -x is a usage error', async (t) => {
   const d = deck(t);
   assert.equal(await main(['new', '--label', '-x'], d.ctx), 2);

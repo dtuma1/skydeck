@@ -10,6 +10,8 @@
 // `false`, which the page sends as the values themselves (settings-text.js `valueToSend`)
 // (test/web/settings-short.test.ts holds the two tables together).
 
+import { MODE_WORDS, MODEL_WORDS } from './new-choices.js';
+
 /**
  * A choice of the page's own: the theme's mode, or the colour theme of the scheme shown.
  * @typedef {object} LocalEntry
@@ -20,7 +22,7 @@
 
 /**
  * A key of config.json: a choice (`words`: each of the server's values in plain words, in its
- * order), a switch (`on` and `off`: the value each side saves, as the control's text: `true` and
+ * order, after '' for null when the key may be null), a switch (`on` and `off`: the value each side saves, as the control's text: `true` and
  * `false` for a key that is true or false) or a one-line text.
  * @typedef {{ key: string, label: string, hint: string | null } & (
  *   | { control: 'choice', words: Readonly<Record<string, string>> }
@@ -144,6 +146,20 @@ export const SHORT = [
         label: 'New sessions start in',
         hint: 'An absolute path. Empty: the selected or latest session’s.',
         control: 'text',
+      },
+      {
+        key: 'window.newMode',
+        label: 'New sessions’ permission mode',
+        hint: 'Allow everything skips every permission prompt.',
+        control: 'choice',
+        words: MODE_WORDS,
+      },
+      {
+        key: 'window.newModel',
+        label: 'New sessions’ model',
+        hint: null,
+        control: 'choice',
+        words: MODEL_WORDS,
       },
     ],
   },

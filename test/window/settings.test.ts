@@ -52,6 +52,8 @@ const CHANGEABLE = [
   'window.envHint',
   'window.sessionHint',
   'window.newDir',
+  'window.newMode',
+  'window.newModel',
   'window.icon',
 ];
 const SHOWN_ONLY = [
@@ -78,6 +80,8 @@ const AT_ONCE = [
   'window.envHint',
   'window.sessionHint',
   'window.newDir',
+  'window.newMode',
+  'window.newModel',
   'window.icon',
 ];
 
@@ -831,6 +835,8 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
       'window.envHint': 'off',
       'window.sessionHint': 'off',
       'window.newDir': dirname(w.path),
+      'window.newMode': 'plan',
+      'window.newModel': 'haiku',
       'window.icon': 'ember',
     };
     assert.deepEqual(Object.keys(values), AT_ONCE);
@@ -942,6 +948,63 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
     assert.equal(w.settings.reset('window.newDir').ok, true);
     assert.deepEqual(w.json(), { prRefreshMinutes: 7 });
     assert.equal(w.d.deck.config.window.newDir, null);
+  });
+
+  test('window.newMode and window.newModel: null by default, nullable choices of their fixed lists; a value is written to the file and is in the running configuration at once; another is refused, nothing changed; null and Default are none again', (t) => {
+    const w = world(t, { prRefreshMinutes: 7 });
+    for (const [key, choices] of [
+      ['window.newMode', ['manual', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions']],
+      ['window.newModel', ['fable', 'opus', 'sonnet', 'haiku', 'opusplan']],
+    ] as const) {
+      const shown = setting(w.settings.payload(), key);
+      assert.deepEqual(
+        [shown.value, shown.inFile, shown.control, shown.choices, shown.nullable, shown.applies],
+        [null, false, 'choice', [...choices], true, 'now'],
+        key,
+      );
+    }
+    assert.equal(w.settings.set('window.newMode', 'bypassPermissions').ok, true);
+    assert.equal(w.settings.set('window.newModel', 'opus').ok, true);
+    assert.deepEqual(w.json(), {
+      prRefreshMinutes: 7,
+      window: { newMode: 'bypassPermissions', newModel: 'opus' },
+    });
+    assert.equal(w.d.deck.config.window.newMode, 'bypassPermissions');
+    assert.equal(w.d.deck.config.window.newModel, 'opus');
+    assert.equal(setting(w.settings.payload(), 'window.newMode').pending, false);
+
+    const cases: [string, unknown, string][] = [
+      [
+        'window.newMode',
+        'default',
+        '"window.newMode" must be null, "manual", "acceptEdits", "plan", "auto", "dontAsk" or "bypassPermissions"',
+      ],
+      [
+        'window.newModel',
+        'claude-opus-5-5',
+        '"window.newModel" must be null, "fable", "opus", "sonnet", "haiku" or "opusplan"',
+      ],
+      [
+        'window.newModel',
+        '',
+        '"window.newModel" must be null, "fable", "opus", "sonnet", "haiku" or "opusplan"',
+      ],
+    ];
+    for (const [key, value, message] of cases) {
+      const outcome = w.settings.set(key, value as string);
+      assert.deepEqual([outcome.ok, outcome.ok ? null : outcome.error], [false, message], key);
+    }
+    assert.deepEqual(w.json(), {
+      prRefreshMinutes: 7,
+      window: { newMode: 'bypassPermissions', newModel: 'opus' },
+    });
+    assert.equal(w.d.deck.config.window.newModel, 'opus');
+
+    assert.equal(w.settings.set('window.newMode', null).ok, true);
+    assert.equal(w.d.deck.config.window.newMode, null);
+    assert.equal(w.settings.reset('window.newModel').ok, true);
+    assert.equal(w.d.deck.config.window.newModel, null);
+    assert.deepEqual(w.json(), { prRefreshMinutes: 7, window: { newMode: null } });
   });
 
   test('window.icon: "blue" by default, a choice of "blue" and "ember"; "ember" is written to the file and is in the running configuration at once; another value is refused, nothing changed; Default is blue again', (t) => {

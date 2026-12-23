@@ -15,6 +15,7 @@ import {
   sessionPickingFlags,
   storableArgv,
   unknownFlags,
+  withNewChoices,
 } from '../../src/claude/launch.ts';
 import type { FoundFlag, ParsedArg } from '../../src/claude/launch.ts';
 
@@ -1797,5 +1798,97 @@ test('the builders take a lowercase UUID with letters in it', () => {
   assert.deepEqual(
     buildNewCommand({ claudeCommand: 'claude', sessionId: id, label: null, extra: [] }),
     ['claude', '--session-id', id],
+  );
+});
+
+// --- S2 12.6: the new form's permission mode and model -------------------------------------------
+
+test("withNewChoices puts the form's mode and model in front of its flags; null puts nothing", () => {
+  assert.deepEqual(
+    withNewChoices(['--verbose', 'fix it'], { mode: 'bypassPermissions', model: 'opus' }),
+    ['--permission-mode', 'bypassPermissions', '--model', 'opus', '--verbose', 'fix it'],
+  );
+  assert.deepEqual(withNewChoices(['--verbose'], { mode: null, model: 'haiku' }), [
+    '--model',
+    'haiku',
+    '--verbose',
+  ]);
+  assert.deepEqual(withNewChoices(['--verbose'], { mode: 'plan', model: null }), [
+    '--permission-mode',
+    'plan',
+    '--verbose',
+  ]);
+  assert.deepEqual(withNewChoices([], { mode: null, model: null }), []);
+});
+
+test("withNewChoices: a flag the form's own flags hold wins over the pick of the same kind, alone or as --flag=value; the other pick stays", () => {
+  const both = { mode: 'acceptEdits', model: 'opus' };
+  assert.deepEqual(withNewChoices(['--model', 'sonnet'], both), [
+    '--permission-mode',
+    'acceptEdits',
+    '--model',
+    'sonnet',
+  ]);
+  assert.deepEqual(withNewChoices(['--model=sonnet'], both), [
+    '--permission-mode',
+    'acceptEdits',
+    '--model=sonnet',
+  ]);
+  assert.deepEqual(withNewChoices(['--permission-mode', 'plan'], both), [
+    '--model',
+    'opus',
+    '--permission-mode',
+    'plan',
+  ]);
+  assert.deepEqual(withNewChoices(['--dangerously-skip-permissions'], both), [
+    '--model',
+    'opus',
+    '--dangerously-skip-permissions',
+  ]);
+  assert.deepEqual(
+    withNewChoices(['--allow-dangerously-skip-permissions'], both),
+    ['--permission-mode', 'acceptEdits', '--model', 'opus', '--allow-dangerously-skip-permissions'],
+    'only allows the mode: no clash',
+  );
+  assert.deepEqual(
+    withNewChoices(['--', '--model', 'x'], both),
+    ['--permission-mode', 'acceptEdits', '--model', 'opus', '--', '--model', 'x'],
+    'after -- it is no flag',
+  );
+  assert.deepEqual(
+    withNewChoices(['--append-system-prompt', '--model'], { mode: null, model: 'opus' }),
+    ['--model', 'opus', '--append-system-prompt', '--model'],
+    "another flag's value is no flag",
+  );
+});
+
+test('the picked mode and model are recorded as other flags are, and a resume passes them on', () => {
+  const S = '0b5f0a8e-2f4a-4c6e-9a1b-3c5d7e9f1a2b';
+  const argv = buildNewCommand({
+    claudeCommand: 'claude',
+    sessionId: S,
+    label: null,
+    extra: withNewChoices(['--verbose'], { mode: 'bypassPermissions', model: 'opus' }),
+  });
+  const stored = storableArgv(argv);
+  assert.deepEqual(passedOnFlags(stored), [
+    '--permission-mode',
+    'bypassPermissions',
+    '--model',
+    'opus',
+    '--verbose',
+  ]);
+  assert.deepEqual(
+    buildResumeCommand({ claudeCommand: 'claude', launch: stored, sessionId: S, label: null }).argv,
+    [
+      'claude',
+      '--resume',
+      S,
+      '--permission-mode',
+      'bypassPermissions',
+      '--model',
+      'opus',
+      '--verbose',
+    ],
   );
 });

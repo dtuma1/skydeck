@@ -207,6 +207,17 @@ test('F39: the short screen’s mark: `after a restart`, and while the server us
     restartText(ticket, setting({ pending: true, runningText: 'null' })),
     'after a restart: still empty until then',
   );
+  const mode = {
+    key: 'window.newMode',
+    label: 'New sessions’ permission mode',
+    hint: null,
+    control: 'choice',
+    words: { '': 'Claude’s default', plan: 'Plan first' },
+  } as const;
+  assert.equal(
+    restartText(mode, setting({ pending: true, runningText: 'null' })),
+    'after a restart: still “Claude’s default” until then',
+  );
   // Issue #184: a switch of a key that is true or false (a hand edit the server does not use yet).
   const copy = {
     key: 'window.copyOnSelect',

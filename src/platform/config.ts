@@ -1,5 +1,7 @@
 import { isAbsolute } from 'node:path';
 
+import { isModelAlias, isPermissionMode } from '../claude/new-choices.ts';
+import type { ModelAlias, PermissionMode } from '../claude/new-choices.ts';
 import { ConfigError } from './errors.ts';
 import type { Files } from './types.ts';
 
@@ -50,6 +52,10 @@ export interface WindowConfig {
   /** S2 12.6: the directory the window's new form always starts with, an absolute path; null:
    *  the selected session's, else the most recent one. */
   newDir: string | null;
+  /** S2 12.6: the permission mode the window's new form starts with; null: Claude Code's own. */
+  newMode: PermissionMode | null;
+  /** S2 12.6: the model alias the window's new form starts with; null: Claude Code's own. */
+  newModel: ModelAlias | null;
   /** S2 12.12: the icon the server names to the page (its favicon and manifest). */
   icon: WindowIcon;
 }
@@ -112,6 +118,8 @@ export const DEFAULT_CONFIG: Config = {
     envHint: 'on',
     sessionHint: 'on',
     newDir: null,
+    newMode: null,
+    newModel: null,
     icon: 'blue',
   },
 };
@@ -261,7 +269,8 @@ function readStatusRules(value: unknown, fail: (problem: string) => never): Tick
  * "off", "15min", "hourly" or "daily" (F38), `copyOnSelect` neither true nor false (issue #184),
  * `webAddresses` neither "links" nor "text" (S2 7.4), `envHint` neither "on" nor "off" (S2 5.2),
  * `sessionHint` neither "on" nor "off" (S2 7.4), `newDir` neither null nor an absolute path (S2 12.6),
- * `icon` neither "blue" nor "ember" (S2 12.12).
+ * `newMode` neither null nor a mode of PERMISSION_MODES, `newModel` neither null nor an alias of
+ * MODEL_ALIASES (S2 12.6), `icon` neither "blue" nor "ember" (S2 12.12).
  *
  * `claudeHome`, `ticketUrl` and `wezterm.domain` may also be `null`, which is their default; an
  * empty `wezterm.domain` is an error like an empty `claudeCommand`.
@@ -440,6 +449,22 @@ export function parseConfig(text: string, source: string): Config {
                 fail('"window.newDir" must be an absolute path or null');
               }
               config.window.newDir = item;
+              break;
+            case 'newMode':
+              if (item !== null && !isPermissionMode(item)) {
+                fail(
+                  '"window.newMode" must be null, "manual", "acceptEdits", "plan", "auto", "dontAsk" or "bypassPermissions"',
+                );
+              }
+              config.window.newMode = item;
+              break;
+            case 'newModel':
+              if (item !== null && !isModelAlias(item)) {
+                fail(
+                  '"window.newModel" must be null, "fable", "opus", "sonnet", "haiku" or "opusplan"',
+                );
+              }
+              config.window.newModel = item;
               break;
             case 'icon':
               if (!isWindowIcon(item)) {

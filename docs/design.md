@@ -85,7 +85,12 @@ section first.
    skydeck is there (design-step-2.md 16.5). That last use is the owner's decision of 2026-11-21
    (issue #163); how often, of 2026-11-24.
 9. **Everything that knows a Claude Code format lives in `src/claude/`**, so a Claude Code update
-   that changes a format changes one place. Other modules see normalised values only.
+   that changes a format changes one place. Other modules see normalised values only. One
+   exception (the fork owner's request of 22-12-2026): the permission modes and model aliases the
+   window's new form offers are Claude Code's words, kept in `src/claude/new-choices.ts`, and
+   `src/platform/config.ts` and `src/window/protocol.ts` check `config.json` and `act new` with
+   them as they are (11); the page's `web/new-choices.js` names them too, with a copy of
+   `withNewChoices`'s rule of which flags win over them (a test holds each to its source).
 
 ## 3. Words used in this document
 
@@ -1482,7 +1487,7 @@ a copy back. No migration, setting or command comes with it.
 | Module | Job | May import |
 |---|---|---|
 | `bin/skydeck-hook` | The hook (5.1, 5.2). | — |
-| `src/platform/` | Interfaces and real implementations for clock, files, `/proc`, running programs; resolving the places in 9.1; reading the configuration. | — |
+| `src/platform/` | Interfaces and real implementations for clock, files, `/proc`, running programs; resolving the places in 9.1; reading the configuration. | `config.ts`: `src/claude/new-choices.ts` only |
 | `src/text/` | The sanitiser; shell quoting; from follow-up F38 `clip.ts` (a text cut to a width without splitting a surrogate pair; moved from `src/cli/`, the window's server uses it too). | — |
 | `src/store/` | The database: connection settings, migrations and the copy kept before them (9.2), typed functions. The only SQL. | platform |
 | `src/claude/hookinput.ts` | Parses a spool file into a normalised event (5.3). | text |
@@ -1490,6 +1495,7 @@ a copy back. No migration, setting or command comes with it.
 | `src/claude/transcripts.ts` | Finds and incrementally reads transcripts (5.6). | platform |
 | `src/claude/chat.ts`, `chat-types.ts` | The fork's chat view (principle 1; docs/plans/chat-view.md, design-step-2.md 8.2.9): a transcript's records folded into chat messages in memory, and the message model. | platform, `transcripts.ts` |
 | `src/claude/launch.ts` | The flag table; builds resume and new commands (7.6, 7.7). | — |
+| `src/claude/new-choices.ts` | The permission modes and model aliases the window's new form offers (design-step-2.md 12.6). Imported by `src/platform/config.ts` and `src/window/protocol.ts` too (principle 9's exception). | — |
 | `src/claude/settings.ts` | Adds and removes hook entries; reads `cleanupPeriodDays`. | platform |
 | `src/claude/global-config.ts` | Reads `leftArrowOpensAgents` in the global config file and sets it to `false`, nothing else (8). | platform |
 | `src/sessions/` | Ingest, reconcile, the transcript scan, derived state and marks (6), the list model, reference resolution, the resume guard and lock, restore planning and running. | platform, text, store, claude, github (its pure functions: the scan attaches pull requests by key, the list computes the chip), terminals (as an interface) |

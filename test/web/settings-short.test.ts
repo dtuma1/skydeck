@@ -1,5 +1,5 @@
 // Follow-up F39's short settings screen (web/settings-short.js), held against the server's table
-// (src/window/settings.ts): its four groups and thirteen controls in order (the fourth group,
+// (src/window/settings.ts): its four groups and fifteen controls in order (the fourth group,
 // Updates, is F38's; the window's Icon in Appearance; issue #184's Copy on select, the shell startup file hint and issue #236's
 // Tell sessions about skydeck doctor and New sessions start in in The window;
 // Web addresses in replies in Links), under plain labels; every
@@ -17,7 +17,7 @@ import { advancedText } from '../../web/settings-text.js';
 
 const isKey = (key: string): key is SettingKey => Object.hasOwn(SETTINGS, key);
 
-test('four groups, thirteen controls, in this order, under plain labels', () => {
+test('four groups, fifteen controls, in this order, under plain labels', () => {
   assert.deepEqual(
     SHORT.map((group) => [group.title, group.entries.map((entry) => entry.label)]),
     [
@@ -32,6 +32,8 @@ test('four groups, thirteen controls, in this order, under plain labels', () => 
           'Shell startup file hint',
           'Tell sessions about skydeck doctor',
           'New sessions start in',
+          'New sessions’ permission mode',
+          'New sessions’ model',
         ],
       ],
       ['Updates', ['Check for updates']],
@@ -54,6 +56,8 @@ test('four groups, thirteen controls, in this order, under plain labels', () => 
       'window.envHint',
       'window.sessionHint',
       'window.newDir',
+      'window.newMode',
+      'window.newModel',
       'window.updateCheck',
     ],
   );
@@ -95,6 +99,7 @@ test('no label is a key name, and a hint is one short line', () => {
       'Shell startup file hint',
       'Tell sessions about skydeck doctor',
       'New sessions start in',
+      'New sessions’ permission mode',
     ],
   );
 });
@@ -116,8 +121,8 @@ test('every key is a changeable one of the server’s table, named once, its con
       assert.equal(row.control, 'choice', entry.key);
       assert.deepEqual(
         Object.keys(entry.words),
-        [...row.choices],
-        `${entry.key}: every value, in order`,
+        row.nullable ? ['', ...row.choices] : [...row.choices],
+        `${entry.key}: every value, in order, after '' for null when it may be null`,
       );
       for (const word of Object.values(entry.words)) assert.notEqual(word, '');
     } else if (entry.control === 'switch' && row.control === 'switch') {
@@ -148,6 +153,8 @@ test('every key is a changeable one of the server’s table, named once, its con
       ['window.envHint', 'switch'],
       ['window.sessionHint', 'switch'],
       ['window.newDir', 'text'],
+      ['window.newMode', 'choice'],
+      ['window.newModel', 'choice'],
       ['window.updateCheck', 'choice'],
     ],
   );
@@ -189,6 +196,35 @@ test('every key is a changeable one of the server’s table, named once, its con
   assert.deepEqual(Object.entries(icon.words), [
     ['blue', 'Blue'],
     ['ember', 'Ember'],
+  ]);
+});
+
+test("New sessions' permission mode and model: Claude's default first, every mode and model in plain words, Allow everything named so and its hint", () => {
+  const mode = SHORT.flatMap((group) => group.entries).find(
+    (entry) => 'key' in entry && entry.key === 'window.newMode',
+  );
+  assert.ok(mode !== undefined && 'key' in mode && mode.control === 'choice');
+  assert.deepEqual(Object.entries(mode.words), [
+    ['', 'Claude’s default'],
+    ['manual', 'Ask before each action (manual)'],
+    ['acceptEdits', 'Accept edits'],
+    ['plan', 'Plan first'],
+    ['auto', 'Auto, with safety checks'],
+    ['dontAsk', 'Deny what would ask (dontAsk)'],
+    ['bypassPermissions', 'Allow everything (bypass permissions)'],
+  ]);
+  assert.equal(mode.hint, 'Allow everything skips every permission prompt.');
+  const model = SHORT.flatMap((group) => group.entries).find(
+    (entry) => 'key' in entry && entry.key === 'window.newModel',
+  );
+  assert.ok(model !== undefined && 'key' in model && model.control === 'choice');
+  assert.deepEqual(Object.entries(model.words), [
+    ['', 'Claude’s default'],
+    ['fable', 'Fable'],
+    ['opus', 'Opus'],
+    ['sonnet', 'Sonnet'],
+    ['haiku', 'Haiku'],
+    ['opusplan', 'Opus to plan, Sonnet to work (opusplan)'],
   ]);
 });
 

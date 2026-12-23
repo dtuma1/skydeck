@@ -135,7 +135,8 @@ change its height. `exit` closes it, and it ends when its session ends.
 Press **Ctrl+Shift+N**. The form "New session" asks for a Directory (a full path such as
 `/home/you/work/shop`; it starts with the folder of the selected session, or with the one set in
 Settings under `New sessions start in`), an optional Label and
-Group, and Flags for claude. **Start** opens it in the window.
+Group, a Permission mode and a Model (they start with what Settings names under `New sessions’
+permission mode` and `New sessions’ model`), and Flags for claude. **Start** opens it in the window.
 
 ### Bring an old session back
 

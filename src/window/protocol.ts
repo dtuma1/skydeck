@@ -15,10 +15,13 @@
  * kind that never quotes the input (plan A22), so a caller can log the kind. This module imports
  * only `src/claude/session-id.ts`, `src/claude/chat-types.ts` (the agent-id rule, the chat's types)
  * and `src/claude/permission-request.ts` (the answer panel's limits and types), which import only
- * each other, and uses nothing the page's type check would not know (no `node:` modules).
+ * each other, and `src/claude/new-choices.ts` (the new form's modes and models), which imports
+ * nothing; it uses nothing the page's type check would not know (no `node:` modules).
  */
 import { isAgentId } from '../claude/chat-types.ts';
 import type { ChatMessage } from '../claude/chat-types.ts';
+import { MODEL_ALIASES, PERMISSION_MODES } from '../claude/new-choices.ts';
+import type { ModelAlias, PermissionMode } from '../claude/new-choices.ts';
 import { MAX_LABEL_BYTES, MAX_OPTIONS, MAX_QUESTIONS } from '../claude/permission-request.ts';
 import type {
   PromptOption,
@@ -256,6 +259,9 @@ export type ActMessage =
       label: string;
       group: string;
       flags: string;
+      /** S2 12.6: the form's permission mode and model; null or absent: no flag. */
+      mode?: PermissionMode | null;
+      model?: ModelAlias | null;
       cols: number;
       rows: number;
     }
@@ -690,6 +696,10 @@ export interface ListMessage {
   /** S2 12.6: `window.newDir` as the running server uses it, the directory the new form always
    *  starts with; null or absent: none set. */
   newDir?: string | null;
+  /** S2 12.6: `window.newMode` and `window.newModel` as the running server uses them, what the new
+   *  form's two choices start with; null or absent: Claude Code's own. */
+  newMode?: PermissionMode | null;
+  newModel?: ModelAlias | null;
   /** S2 12.12: the versioned path of the favicon of `window.icon` as the running server uses it,
    *  which the page's icon link names; absent (a scripted list of the test helpers): the page
    *  keeps its link as it is. */
@@ -1375,17 +1385,22 @@ const ACTS: Readonly<Record<string, Check>> = {
     { t: ANY, id: COUNT, kind: ANY, sessionId: SESSION, cols: SIZE, rows: SIZE, flags: TEXT },
     ['flags'],
   ),
-  new: object({
-    t: ANY,
-    id: COUNT,
-    kind: ANY,
-    dir: PATH,
-    label: TEXT,
-    group: TEXT,
-    flags: TEXT,
-    cols: SIZE,
-    rows: SIZE,
-  }),
+  new: object(
+    {
+      t: ANY,
+      id: COUNT,
+      kind: ANY,
+      dir: PATH,
+      label: TEXT,
+      group: TEXT,
+      flags: TEXT,
+      mode: nullable(oneOf(...PERMISSION_MODES)),
+      model: nullable(oneOf(...MODEL_ALIASES)),
+      cols: SIZE,
+      rows: SIZE,
+    },
+    ['mode', 'model'],
+  ),
   'close-terminal': object({ t: ANY, id: COUNT, kind: ANY, term: TERM }),
   'open-link': object({ t: ANY, id: COUNT, kind: ANY, url: PATH }),
   // Stage D (plan D 2.2).
