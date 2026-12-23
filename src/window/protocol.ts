@@ -176,7 +176,9 @@ export interface ResizeMessage {
  *  terminal `term`: only into Claude Code's empty input box, the text as a paste, and Enter only
  *  once the box shows it (src/window/send.ts); the text is never stored or logged. `mode` presses
  *  Shift+Tab in that terminal until Claude Code's footer shows `mode`, only into the empty box of
- *  an idle Claude; `model` sends `/model <model>` as `send` sends a prompt.
+ *  an idle Claude; `model` restarts the session `term` holds with `--model <model>` and the mode
+ *  its footer shows (as `restart` does, the flags made from the recorded launch), only while
+ *  Claude is idle and the box is empty.
  *
  *  F30: `end-session` is the dialog's `End session and mark done` for the session `sessionId`
  *  that the window's terminal `term` holds: the server marks it done and hangs its program up
@@ -550,6 +552,9 @@ export interface TerminalPayload {
   /** S2 12.6: the permission mode its Claude Code's footer showed last (null: none read yet) and
    *  the modes Shift+Tab reaches, read while a page watches the session's chat. Absent: not read. */
   liveMode?: { mode: PermissionMode | null; modes: PermissionMode[] };
+  /** S2 12.6: the alias of the last `--model` of its session's recorded launch, when it is one the
+   *  composer offers. Absent: none, or another model. */
+  launchModel?: ModelAlias;
 }
 /** Issue #199 (S2 7.10): a session's shell, the second kind of terminal: never a row, a number or
  *  a session. `of` is the session terminal (`TerminalPayload.id`) it belongs to now; its stream is

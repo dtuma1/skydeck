@@ -56,14 +56,13 @@ export type RestartOutcome =
   | { kind: 'resumed'; launched: Launched }
   | { kind: 'not-resumed'; error: string };
 
+/** A restart's flags: in place of the recorded ones, given or made from the recorded launch. */
+export type RestartFlags = readonly string[] | ((launch: readonly string[] | null) => string[]);
+
 export interface Restarts {
   /** `flags`: this resume's flags in place of the recorded ones; null: a plain resume. Throws
    *  only before anything is ended (a busy store while checking). */
-  restart(
-    termId: string,
-    sessionId: string,
-    flags: readonly string[] | null,
-  ): Promise<RestartOutcome>;
+  restart(termId: string, sessionId: string, flags: RestartFlags | null): Promise<RestartOutcome>;
 }
 
 const NOT_AN_ACTION = 'skydeck cannot do that action';
@@ -81,23 +80,33 @@ export function createRestarts(deps: RestartDeps): Restarts {
 
   const refused = (error: string): RestartOutcome => ({ kind: 'refused', error });
 
-  /** Why the restart cannot be made, before anything is ended; null when it can. */
+  /** Why `flags` cannot be a resume's; null when they can. */
+  function flagsRefusal(flags: readonly string[]): string | null {
+    try {
+      refuseResumeFlags(flags);
+      return null;
+    } catch (error) {
+      if (error instanceof SkydeckError) return oneLine(error);
+      throw error;
+    }
+  }
+
+  /** Why the restart cannot be made, before anything is ended; else the check and the flags. */
   function refusalOf(
     termId: string,
     sessionId: string,
-    flags: readonly string[] | null,
-  ): { error: string } | { ok: Extract<ReturnType<Endings['check']>, { ok: true }> } {
-    if (flags !== null) {
-      try {
-        refuseResumeFlags(flags);
-      } catch (error) {
-        if (error instanceof SkydeckError) return { error: oneLine(error) };
-        throw error;
-      }
-    }
+    given: RestartFlags | null,
+  ):
+    | { error: string }
+    | { ok: Extract<ReturnType<Endings['check']>, { ok: true }>; flags: readonly string[] | null } {
+    const early = Array.isArray(given) ? flagsRefusal(given) : null;
+    if (early !== null) return { error: early };
     const checked = endings.check(termId, sessionId, DONE);
     if (!checked.ok) return { error: checked.error };
     const { row, holders } = checked;
+    const flags = typeof given === 'function' ? given(row.session.launch) : given;
+    const late = typeof given === 'function' && flags !== null ? flagsRefusal(flags) : null;
+    if (late !== null) return { error: late };
     if (holders.length !== row.session.holders.length) return { error: ALSO_ELSEWHERE };
     try {
       // What the resume would refuse once the program is gone, as far as it is known now.
@@ -109,7 +118,7 @@ export function createRestarts(deps: RestartDeps): Restarts {
     if (isLockHeld(deck, sessionId)) {
       return { error: `${row.shortId} is being resumed; try again in a minute` };
     }
-    return { ok: checked };
+    return { ok: checked, flags };
   }
 
   /** Once the hold is let go: the old terminal goes when the session has another one. */
@@ -127,10 +136,11 @@ export function createRestarts(deps: RestartDeps): Restarts {
   }
 
   return {
-    async restart(termId, sessionId, flags) {
+    async restart(termId, sessionId, given) {
       if (hub.holdSlot === undefined) return refused(NOT_AN_ACTION);
-      const refusal = refusalOf(termId, sessionId, flags);
+      const refusal = refusalOf(termId, sessionId, given);
       if ('error' in refusal) return refused(refusal.error);
+      const { flags } = refusal;
       const { term, holders } = refusal.ok;
       const hold = hub.holdSlot(termId);
       if (hold === null) return refused(RESTARTING);

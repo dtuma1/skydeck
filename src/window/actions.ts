@@ -29,7 +29,7 @@
  * when S2 9.6 allows it, and an edit is made by step 1's own functions (design 7.1, 7.3) on a
  * session the store knows. No action carries a program or an argument list (S2 8.3).
  */
-import { withNewChoices } from '../claude/launch.ts';
+import { modelRestartFlags, withNewChoices } from '../claude/launch.ts';
 import { statusProvider } from '../github.ts';
 import { RefError, SkydeckError } from '../platform/errors.ts';
 import type { Deck } from '../sessions/deck.ts';
@@ -138,8 +138,9 @@ export interface ActionDeps {
    *  (shells.ts, one per server). Absent: the kind answers "skydeck cannot do that action". */
   shells?: Pick<Shells, 'open'>;
   /** Fork plan unit 3 (S2 12.6): `act send`, a prompt typed into a session's terminal (send.ts,
-   *  one per server). Absent: the kind answers "skydeck cannot do that action". */
-  sends?: Pick<Sends, 'send' | 'mode' | 'model'>;
+   *  one per server), and the composer's `mode` and `model` (a restart once Claude is idle).
+   *  Absent: the kinds answer "skydeck cannot do that action". */
+  sends?: Pick<Sends, 'send' | 'mode' | 'whenIdle'>;
   /** S2 12.6: a mode act ended, whatever its outcome: the footer is read again for the lists. */
   modeChanged?: (term: string) => void;
   /** Fork plan unit 4 (S2 8.2.10): `act answer`, the page's answer to a held prompt (prompts.ts,
@@ -610,17 +611,22 @@ export function createActions(deps: ActionDeps): ActionHandler {
       }
       case 'mode': {
         if (deps.sends === undefined) return refusal(NOT_AN_ACTION);
-        const set = await deps.sends.mode(action.term, action.mode);
-        deps.modeChanged?.(action.term);
-        return set.ok ? DONE : refusal(set.error);
+        try {
+          const set = await deps.sends.mode(action.term, action.mode);
+          return set.ok ? DONE : refusal(set.error);
+        } finally {
+          deps.modeChanged?.(action.term);
+        }
       }
       case 'model': {
         if (deps.sends === undefined) return refusal(NOT_AN_ACTION);
-        const sent = await deps.sends.model(action.term, action.model);
-        if (sent.ok) return DONE;
-        return sent.kind === 'typed'
-          ? { ...refusal(sent.error), typed: true }
-          : refusal(sent.error);
+        const { model } = action;
+        const ran = await deps.sends.whenIdle(action.term, (idle) =>
+          restarts.restart(action.term, idle.sessionId, (launch) =>
+            modelRestartFlags(launch, model, idle.mode),
+          ),
+        );
+        return ran.ok ? restarted(ran.value) : refusal(ran.error);
       }
       case 'answer': {
         if (deps.prompts === undefined) return refusal(NOT_AN_ACTION);

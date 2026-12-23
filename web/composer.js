@@ -6,6 +6,7 @@ import {
   isSendKey,
   modeChoices,
   modelChoices,
+  openedMsOf,
   placeholderFor,
   promptOf,
   sendNote,
@@ -23,7 +24,7 @@ import { icon } from './composer-icons.js';
  * @property {(term: string, mode: PermissionMode) => Promise<Result>} mode the server's `mode` act
  * @property {(term: string, model: ModelAlias) => Promise<Result>} model the server's `model` act
  * @property {(session: string) => Position} position where the session's chat stands now
- * @property {(session: string) => { model: string, v: number, epoch: number | null } | null} lastModel
+ * @property {(session: string) => { model: string, v: number, epoch: number | null, ts: number | null } | null} lastModel
  *   Claude's last message with a model in the session's main chat
  * @property {(session: string, text: string, at: number, after: Position) => void} sent a send the
  *   server took: the chat shows it until the transcript has it after `after`
@@ -120,6 +121,7 @@ export function createComposer(root, deps) {
     undefined
   );
   let title = /** @type {string | null} */ (null);
+  let launch = /** @type {import('./composer-text.js').LaunchModel | null} */ (null);
   let open = /** @type {Control | null} */ (null);
 
   new ResizeObserver(() => {
@@ -131,7 +133,7 @@ export function createComposer(root, deps) {
     if (session === null) {
       return modelChoices(null, null);
     }
-    const shown = modelChoices(deps.lastModel(session), picked.get(session) ?? null);
+    const shown = modelChoices(deps.lastModel(session), picked.get(session) ?? null, launch);
     if (shown.picked === null) {
       picked.delete(session);
     }
@@ -313,10 +315,7 @@ export function createComposer(root, deps) {
     const rows = modelNow().choices.map((choice) =>
       row(choice.label, choice.current, () => pickModel(choice.alias)),
     );
-    const saved = document.createElement('div');
-    saved.className = 'composer-menu-note';
-    saved.textContent = COMPOSER_TEXTS.modelSaved;
-    part.menu.replaceChildren(...rows, saved);
+    part.menu.replaceChildren(...rows);
   }
 
   /** @param {Control} part */
@@ -430,6 +429,13 @@ export function createComposer(root, deps) {
       mode = id === null ? null : composerMode(pane, asker);
       live = pane.kind === 'terminal' ? pane.term.liveMode : undefined;
       title = pane.kind === 'terminal' ? (pane.row?.title ?? null) : null;
+      launch =
+        pane.kind === 'terminal'
+          ? {
+              model: pane.term.launchModel ?? null,
+              openedMs: openedMsOf(pane.term.openedNs),
+            }
+          : null;
       paint();
     },
     /** The chat changed: the model's words follow Claude's last message. */

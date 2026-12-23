@@ -2,11 +2,11 @@
  * The chat composer's `send` (fork plan unit 3, S2 12.6): a prompt typed into the terminal of a
  * session of the window, only while that terminal shows Claude Code's empty input box, and Enter
  * only once the box shows the text and nothing else changed. The text exists only in memory: it is
- * never stored, logged or echoed. The composer's mode and model controls go the same way: Shift+Tab
- * until the footer shows the mode, and `/model <alias>` as a prompt.
+ * never stored, logged or echoed. The composer's mode control goes the same way (Shift+Tab until the
+ * footer shows the mode), and its model change runs here once Claude is idle and the box is empty.
  */
-import { CYCLE, readLiveMode, SHIFT_TAB } from '../claude/live-mode.ts';
-import type { ModelAlias, PermissionMode } from '../claude/new-choices.ts';
+import { CYCLE, cycleModes, FOOTER_NAMES, readLiveMode, SHIFT_TAB } from '../claude/live-mode.ts';
+import type { PermissionMode } from '../claude/new-choices.ts';
 import { readPromptScreen } from '../claude/prompt-screen.ts';
 import type { InputBox, PromptScreen, ScreenRow } from '../claude/prompt-screen.ts';
 import type { Clock } from '../platform/types.ts';
@@ -56,7 +56,15 @@ export const SEND_REFUSALS: Readonly<Record<SendRefusal, string>> = {
   closed: 'the terminal does not take input now',
 };
 
-export type ModeRefusal = SendRefusal | 'busy' | 'no-mode' | 'not-in-cycle' | 'stuck' | 'moved';
+export type ModeRefusal =
+  | SendRefusal
+  | 'busy'
+  | 'no-mode'
+  | 'unreachable'
+  | 'not-in-cycle'
+  | 'not-reached'
+  | 'stuck'
+  | 'moved';
 
 export type ModeOutcome = { ok: true } | { ok: false; kind: ModeRefusal; error: string };
 
@@ -64,10 +72,26 @@ const MODE_REFUSALS: Readonly<Record<ModeRefusal, string>> = {
   ...SEND_REFUSALS,
   busy: 'Claude is working; change the mode once it is idle',
   'no-mode': "the terminal does not show Claude's permission mode; look at it first",
+  unreachable: 'Shift+Tab does not reach that mode in this session; nothing was pressed',
   'not-in-cycle': 'Shift+Tab does not reach that mode in this session; the mode is as it was',
+  'not-reached': 'Shift+Tab did not reach that mode in this session',
   stuck: 'the mode did not change in time; look at the terminal',
   moved: 'the terminal changed while the mode was set; look at the terminal',
 };
+
+export type IdleRefusal = SendRefusal | 'busy';
+
+/** The words of the model change's refusals: its own `busy`, else send's. */
+const MODEL_REFUSALS: Readonly<Record<IdleRefusal, string>> = {
+  ...SEND_REFUSALS,
+  busy: 'Claude is working; change the model once it is idle',
+};
+
+/** What `whenIdle` found: the terminal's session and the mode its footer shows (null: none). */
+export interface IdleTerminal {
+  sessionId: string;
+  mode: PermissionMode | null;
+}
 
 /** Why a typed text was not sent: what the last look found. */
 type Stop = 'dialog' | 'menu' | 'screen' | 'waiting' | 'changed' | 'stopped' | 'unseen';
@@ -100,6 +124,8 @@ export interface SendsDeps {
   clock: Pick<Clock, 'after'>;
   /** A session's live status read now (not at the last tick); null: it has no live file. */
   live(sessionId: string): { status: string | null } | null;
+  /** The session's recorded launch flags; null: none recorded. */
+  launch(sessionId: string): readonly string[] | null;
   log: (line: string) => void;
 }
 
@@ -107,8 +133,11 @@ export interface Sends {
   send(term: string, text: string): Promise<SendOutcome>;
   /** Shift+Tab until the footer shows `mode`, only into an empty box of an idle Claude. */
   mode(term: string, mode: PermissionMode): Promise<ModeOutcome>;
-  /** `/model <alias>` as a prompt, by `send`'s rules. */
-  model(term: string, alias: ModelAlias): Promise<SendOutcome>;
+  /** Runs `job` only while Claude is idle and the box is empty, in the terminal's order. */
+  whenIdle<T>(
+    term: string,
+    job: (idle: IdleTerminal) => Promise<T>,
+  ): Promise<{ ok: true; value: T } | { ok: false; kind: IdleRefusal; error: string }>;
   /** The mode the terminal's footer shows now; null: no input box, or a footer without one. */
   liveMode(term: string): Promise<PermissionMode | null>;
 }
@@ -274,7 +303,7 @@ export function createSends(deps: SendsDeps): Sends {
     return { ok: true };
   }
 
-  const modeRefused = (kind: ModeRefusal): ModeOutcome => ({
+  const modeRefused = (kind: ModeRefusal): Extract<ModeOutcome, { ok: false }> => ({
     ok: false,
     kind,
     error: MODE_REFUSALS[kind],
@@ -298,24 +327,59 @@ export function createSends(deps: SendsDeps): Sends {
     }
   }
 
+  /** A stop's refusal; it names the mode on now when that is not the one the change began in. */
+  function stopped(kind: ModeRefusal, now: PermissionMode, start: PermissionMode): ModeOutcome {
+    const refusal = modeRefused(kind);
+    if (now === start) return refusal;
+    return { ...refusal, error: `${refusal.error}; now the mode is ${FOOTER_NAMES[now]}` };
+  }
+
+  /** The mode the footer of `seen` shows when `owner` still holds the terminal; else `last`. */
+  function modeNow(seen: Look, owner: Owner, last: PermissionMode): PermissionMode {
+    if ('refusal' in seen) return last;
+    if (seen.owner.sessionId !== owner.sessionId || seen.owner.pid !== owner.pid) return last;
+    return readLiveMode(seen.rows) ?? last;
+  }
+
   async function switchMode(term: string, target: PermissionMode): Promise<ModeOutcome> {
     const first = modeReady(await look(term));
     if (typeof first === 'string') return modeRefused(first);
     const { owner } = first;
-    let mode = first.mode;
+    const start = first.mode;
+    if (!cycleModes(deps.launch(owner.sessionId), start).includes(target)) {
+      return modeRefused('unreachable');
+    }
+    let mode = start;
     for (let press = 0; press < MAX_PRESSES && mode !== target; press++) {
-      if (deps.hub.input(term, encoder.encode(SHIFT_TAB)) !== 'ok') return modeRefused('closed');
+      if (deps.hub.input(term, encoder.encode(SHIFT_TAB)) !== 'ok') {
+        return stopped('closed', mode, start);
+      }
       await left(term, mode);
-      const next = modeReady(await look(term));
+      const seen = await look(term);
+      const next = modeReady(seen);
       const kind =
-        typeof next === 'string' ? stepRefusal(next) : stepStop(next, owner, mode, first.mode);
+        typeof next === 'string' ? stepRefusal(next) : stepStop(next, owner, mode, start);
       if (kind !== null) {
         deps.log(`mode ${term}: stopped (${kind})`);
-        return modeRefused(kind);
+        return stopped(kind, modeNow(seen, owner, mode), start);
       }
       if (typeof next !== 'string') mode = next.mode;
     }
-    return mode === target ? { ok: true } : modeRefused('not-in-cycle');
+    return mode === target ? { ok: true } : stopped('not-reached', mode, start);
+  }
+
+  async function idleRun<T>(
+    term: string,
+    job: (idle: IdleTerminal) => Promise<T>,
+  ): Promise<{ ok: true; value: T } | { ok: false; kind: IdleRefusal; error: string }> {
+    const seen = await look(term);
+    const owner = before(seen);
+    const kind = typeof owner === 'string' ? owner : 'busy';
+    if (typeof owner === 'string' || 'refusal' in seen || !seen.idle) {
+      return { ok: false, kind, error: MODEL_REFUSALS[kind] };
+    }
+    const value = await job({ sessionId: owner.sessionId, mode: readLiveMode(seen.rows) });
+    return { ok: true, value };
   }
 
   /** Runs `job` after every earlier one of the terminal, so that two never interleave bytes. */
@@ -338,8 +402,8 @@ export function createSends(deps: SendsDeps): Sends {
     mode(term, mode) {
       return queued(term, () => switchMode(term, mode));
     },
-    model(term, alias) {
-      return queued(term, () => deliver(term, `/model ${alias}`));
+    whenIdle(term, job) {
+      return queued(term, () => idleRun(term, job));
     },
     async liveMode(term) {
       const rows = await deps.hub.screenRows(term);

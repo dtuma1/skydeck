@@ -75,7 +75,9 @@ export function createLiveModes(deps: LiveModesDeps): LiveModes {
       })
       .finally(() => {
         reading.delete(term);
-        if (later.delete(term)) read(term, session);
+        if (!later.delete(term)) return;
+        const now = counts().get(term);
+        if (now !== undefined) read(term, now);
       });
   }
 

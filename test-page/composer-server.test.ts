@@ -6,10 +6,10 @@ import { test } from 'node:test';
 import { readPromptScreen } from '../src/claude/prompt-screen.ts';
 import { controlClient } from '../src/window/client.ts';
 import { S1 } from '../test/helpers/platform.ts';
-import { startTestServer } from '../test/helpers/window.ts';
+import { hooked, startTestServer } from '../test/helpers/window.ts';
 import { browser, newPage } from './helpers/browser.ts';
 import { connection, pageUrl, PAGE_WAIT_MS, RECORDER } from './helpers/shell.ts';
-import { hexOf, inputOf, resumeHere, until } from './helpers/terminal.ts';
+import { hexOf, inputOf, recordsOf, resumeHere, until } from './helpers/terminal.ts';
 
 test('the composer types into a real terminal of a real server, and the chat shows the prompt once the transcript has it', async (t) => {
   const chromium = await browser(t);
@@ -68,7 +68,7 @@ test('the composer types into a real terminal of a real server, and the chat sho
   assert.equal(await page.locator('#chat .chat-rows .chat-bubble-user').count(), 1);
 });
 
-test("the composer's mode presses Shift+Tab in a real terminal until the footer shows it, and its model sends /model", async (t) => {
+test("the composer's mode presses Shift+Tab in a real terminal until the footer shows it, and its model restarts the same session with --model and the mode on", async (t) => {
   const chromium = await browser(t);
   const page = await newPage(t, chromium);
   await page.addInitScript(RECORDER);
@@ -103,7 +103,17 @@ test("the composer's mode presses Shift+Tab in a real terminal until the footer 
   const model = page.locator('#chat .composer-model');
   await model.click();
   await page.locator('#chat .composer-row', { hasText: /^Haiku$/ }).click();
-  const expected = `1b5b3230307e${hexOf('/model haiku')}1b5b3230317e0d`;
-  await until(() => inputOf(record, S1).slice(before.length).endsWith(expected), 'the bytes');
-  await until(async () => (await model.textContent()) === 'Haiku', 'the pick shows');
+  const starts = () =>
+    recordsOf(record, S1).flatMap((one) => (one.ev === 'start' ? [one.argv] : []));
+  await until(async () => starts().length === 2, 'the stand-in starts again');
+  assert.deepEqual(
+    starts().at(-1),
+    hooked(d, ['--resume', S1, '--model', 'haiku', '--permission-mode', 'plan']),
+  );
+  assert.equal(inputOf(record, S1).slice(before.length), '1b5b5a1b5b5a', 'no /model typed');
+  await until(async () => (await model.textContent()) === 'Haiku', 'the new model shows');
+  await until(
+    () => started.server.hub.list().some((info) => info.id !== term && info.sessionId === S1),
+    'the same session in a new terminal',
+  );
 });

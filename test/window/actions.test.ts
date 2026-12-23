@@ -2781,7 +2781,7 @@ describe('issue #234: the acts that start programs look at the startup files fir
           return { ok: true };
         },
         mode: () => Promise.resolve({ ok: true }),
-        model: () => Promise.resolve({ ok: true }),
+        whenIdle: () => Promise.resolve({ ok: false, kind: 'busy', error: 'busy' }),
       },
     });
     const send = (id: number, text: string): ActMessage => ({
@@ -2810,7 +2810,7 @@ describe('issue #234: the acts that start programs look at the startup files fir
     );
   });
 
-  test('mode and model hand the value to sends, answer ok or the refusal, and the mode act reads the footer again', async (t) => {
+  test('mode hands the value to sends, answers ok or the refusal, and reads the footer again also when it throws; model asks sends for an idle Claude first', async (t) => {
     const d = testDeck(t);
     const given: string[] = [];
     const reread: string[] = [];
@@ -2819,14 +2819,14 @@ describe('issue #234: the acts that start programs look at the startup files fir
         send: () => Promise.resolve({ ok: true }),
         async mode(term, mode) {
           given.push(`${term} mode ${mode}`);
+          if (mode === 'dontAsk') throw new Error('the screen could not be read');
           return mode === 'plan'
             ? { ok: true }
             : { ok: false, kind: 'busy', error: 'Claude is working' };
         },
-        async model(term, alias) {
-          given.push(`${term} model ${alias}`);
-          if (alias === 'haiku') return { ok: false, kind: 'typed', error: 'typed, not sent' };
-          return alias === 'opus' ? { ok: true } : { ok: false, kind: 'draft', error: 'a draft' };
+        async whenIdle(term) {
+          given.push(`${term} idle?`);
+          return { ok: false, kind: 'draft', error: 'a draft' };
         },
       },
       modeChanged: (term) => reread.push(term),
@@ -2838,20 +2838,15 @@ describe('issue #234: the acts that start programs look at the startup files fir
       ({ t: 'act', id, kind: 'model', term, model: value }) as ActMessage;
     assert.deepEqual(await h.act(mode(50, 'plan')), ok(50));
     assert.deepEqual(await h.act(mode(51, 'auto')), refused(51, 'Claude is working'));
-    assert.deepEqual(await h.act(model(52, 'opus')), ok(52));
+    await h.act(mode(57, 'dontAsk'));
     assert.deepEqual(await h.act(model(53, 'sonnet')), refused(53, 'a draft'));
-    assert.deepEqual(await h.act(model(54, 'haiku')), {
-      ...refused(54, 'typed, not sent'),
-      typed: true,
-    });
     assert.deepEqual(given, [
       `${term} mode plan`,
       `${term} mode auto`,
-      `${term} model opus`,
-      `${term} model sonnet`,
-      `${term} model haiku`,
+      `${term} mode dontAsk`,
+      `${term} idle?`,
     ]);
-    assert.deepEqual(reread, [term, term]);
+    assert.deepEqual(reread, [term, term, term]);
     assert.deepEqual(
       await harness(d).act(mode(55, 'plan')),
       refused(55, 'skydeck cannot do that action'),

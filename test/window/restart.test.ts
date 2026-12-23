@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, test } from 'node:test';
 
 import { buildResumeCommand } from '../../src/claude/launch.ts';
+import type { PermissionMode } from '../../src/claude/new-choices.ts';
 import { loadRows } from '../../src/sessions/load.ts';
 import { markDone } from '../../src/sessions/meta.ts';
 import { refresh } from '../../src/sessions/refresh.ts';
@@ -21,6 +22,7 @@ import { acquireLock, lockKey, refuseResumeFlags } from '../../src/sessions/resu
 import { ENDED_IN_WINDOW } from '../../src/store/types.ts';
 import type { LaunchSpec, OpenResult } from '../../src/terminals/types.ts';
 import { createActions } from '../../src/window/actions.ts';
+import type { ActionDeps } from '../../src/window/actions.ts';
 import type { PageInfo, SlotHold, TerminalHub, TerminalInfo } from '../../src/window/hub.ts';
 import type { ActMessage, ResultMessage } from '../../src/window/protocol.ts';
 import { testDeck } from '../helpers/deck.ts';
@@ -203,6 +205,7 @@ function harness(
     terminals?: TerminalInfo[];
     answer?: (hub: FakeHub) => OpenResult;
     withoutHold?: boolean;
+    sends?: ActionDeps['sends'];
   } = {},
 ): Harness {
   const hub = fakeHub(d, options.terminals ?? [info()]);
@@ -239,6 +242,7 @@ function harness(
     log: () => {},
     changed: () => {},
     prs: { fetch: () => {}, refresh: () => {} },
+    ...(options.sends !== undefined && { sends: options.sends }),
   });
   return { hub, built, specs, act: (action) => actions.act(PAGE, action) };
 }
@@ -587,6 +591,64 @@ describe('act restart: ended, then resumed as a plain resume', () => {
     h.hub.exitNow();
     assert.equal((await answer).ok, true);
     assert.deepEqual(h.specs[0]?.argv, [CLAUDE, '--resume', S1]);
+  });
+});
+
+describe('act model: a restart with the model, once Claude is idle and the box is empty', () => {
+  /** Sends whose look found Claude idle with `mode` in the footer, or refused with `error`. */
+  const idleWith = (mode: PermissionMode | null, error?: string): ActionDeps['sends'] => ({
+    send: () => Promise.resolve({ ok: true }),
+    mode: () => Promise.resolve({ ok: true }),
+    async whenIdle(_term, job) {
+      if (error !== undefined) return { ok: false, kind: 'busy', error };
+      return { ok: true, value: await job({ sessionId: S1, mode }) };
+    },
+  });
+  const model = (alias: string): ActMessage =>
+    ({ t: 'act', id: 9, kind: 'model', term: TERM, model: alias }) as ActMessage;
+
+  test('the recorded flags with the new --model in place of the old, and the mode the footer shows; the same session resumed', async (t) => {
+    const d = running(t);
+    const h = harness(d, { sends: idleWith('plan') });
+    const answer = h.act(model('sonnet'));
+    await Promise.resolve();
+    await Promise.resolve();
+    h.hub.exitNow();
+    const result = await answer;
+    assert.equal(result.ok, true, JSON.stringify(result));
+    assert.equal(result.sessionId, S1);
+    assert.deepEqual(h.specs[0]?.argv, [
+      CLAUDE,
+      '--resume',
+      S1,
+      '--model',
+      'sonnet',
+      '--permission-mode',
+      'plan',
+    ]);
+  });
+
+  test('a footer without a mode: the recorded mode flags stay as they are', async (t) => {
+    const d = running(t);
+    const h = harness(d, { sends: idleWith(null) });
+    const answer = h.act(model('haiku'));
+    await Promise.resolve();
+    await Promise.resolve();
+    h.hub.exitNow();
+    assert.equal((await answer).ok, true);
+    assert.deepEqual(h.specs[0]?.argv, [CLAUDE, '--resume', S1, '--model', 'haiku']);
+  });
+
+  test('a busy Claude: refused in plain words, nothing ended', async (t) => {
+    const d = running(t);
+    const h = harness(d, {
+      sends: idleWith(null, 'Claude is working; change the model once it is idle'),
+    });
+    assert.deepEqual(
+      await h.act(model('opus')),
+      refused('Claude is working; change the model once it is idle'),
+    );
+    nothingDone(d, h);
   });
 });
 

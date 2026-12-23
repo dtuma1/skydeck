@@ -14,7 +14,6 @@ export const COMPOSER_TEXTS = {
   modelName: 'Model',
   modeNotSet: 'The mode was not set',
   modelNotSet: 'The model did not change',
-  modelSaved: 'Claude Code also keeps the pick as your default for new sessions.',
   elsewhere: 'This session runs outside the window. Type in its own terminal.',
   notRunning: 'This session is not running. Resume it first.',
   ended: 'This session has ended.',
@@ -122,27 +121,55 @@ export function modeChoices(live) {
  */
 
 /**
- * The model button's words and the menu's rows: the model of Claude's last message, unless the
- * menu sent another since; then that one, until a message of Claude after the pick names its own.
- * @param {{ model: string, v: number, epoch: number | null } | null} last Claude's last message
- *   with a model in the main chat
+ * @typedef {object} LaunchModel
+ * @property {ModelAlias | null} model the `--model` alias of the session's recorded launch
+ * @property {number | null} openedMs when the window opened the session's terminal
+ */
+
+/**
+ * The time of a terminal's `openedNs` in epoch milliseconds; null when it cannot be read.
+ * @param {string} ns
+ * @returns {number | null}
+ */
+export function openedMsOf(ns) {
+  return /^[0-9]+$/.test(ns) ? Number(BigInt(ns) / 1_000_000n) : null;
+}
+
+/** The models opusplan runs: Opus to plan, Sonnet to work. */
+const OPUSPLAN_FAMILIES = ['opus', 'sonnet'];
+
+/**
+ * The model button's words and the menu's rows. A pick the menu sent shows until a message of
+ * Claude after the pick names its model. Else the launch's `--model` shows while Claude's last
+ * message is older than the terminal (a restart with a model). Else Claude's last message names
+ * it; a launch with opusplan then checks opusplan while that message is Opus or Sonnet.
+ * @param {{ model: string, v: number, epoch: number | null, ts: number | null } | null} last Claude's
+ *   last message with a model in the main chat
  * @param {Picked | null} picked
+ * @param {LaunchModel | null} [launch]
  * @returns {{ value: string, choices: ModelChoice[], picked: Picked | null }}
  */
-export function modelChoices(last, picked) {
+export function modelChoices(last, picked, launch = null) {
   const replaced =
     picked !== null &&
     last !== null &&
     (picked.after === null || picked.after.epoch !== last.epoch || last.v > picked.after.version);
   const still = replaced ? null : picked;
+  const opened = launch?.openedMs ?? null;
+  const older = last === null || (opened !== null && last.ts !== null && last.ts < opened);
+  const launched = launch?.model != null && older ? launch.model : null;
+  const alias = still?.alias ?? launched;
   const shown = last === null ? null : modelName(last.model);
-  const family = still?.alias ?? shown?.split(' ')[0]?.toLowerCase() ?? null;
+  const family = shown?.split(' ')[0]?.toLowerCase() ?? null;
+  const planned =
+    launch?.model === 'opusplan' && family !== null && OPUSPLAN_FAMILIES.includes(family);
+  const current = alias ?? (planned ? 'opusplan' : family);
   return {
-    value: still !== null ? MODEL_LABELS[still.alias] : (shown ?? COMPOSER_TEXTS.modelName),
-    choices: MODEL_CHOICES.map((alias) => ({
-      alias,
-      label: MODEL_WORDS[alias] ?? alias,
-      current: family === alias,
+    value: alias !== null ? MODEL_LABELS[alias] : (shown ?? COMPOSER_TEXTS.modelName),
+    choices: MODEL_CHOICES.map((one) => ({
+      alias: one,
+      label: MODEL_WORDS[one] ?? one,
+      current: current === one,
     })),
     picked: still,
   };

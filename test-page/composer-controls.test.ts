@@ -50,7 +50,12 @@ interface World {
   live(mode: LiveMode | undefined): void;
 }
 
-async function world(t: TestContext, chromium: Browser, first?: LiveMode): Promise<World> {
+async function world(
+  t: TestContext,
+  chromium: Browser,
+  first?: LiveMode,
+  extra: Row = {},
+): Promise<World> {
   const page = await newPage(t, chromium);
   await page.setViewportSize({ width: 1280, height: 800 });
   let live = first;
@@ -66,7 +71,8 @@ async function world(t: TestContext, chromium: Browser, first?: LiveMode): Promi
         { id: TERM_B, slot: 2, sessionId: S2 },
       ],
     ) as { terminals: Row[] };
-    if (live !== undefined && list.terminals[0] !== undefined) list.terminals[0]['liveMode'] = live;
+    const own = list.terminals[0];
+    if (own !== undefined) Object.assign(own, extra, live === undefined ? {} : { liveMode: live });
     return list as unknown as Row;
   };
   const w = await editWorld(t, page, listOf);
@@ -285,7 +291,7 @@ test('the composer controls', async (t) => {
   );
 
   await t.test(
-    'the model menu: the aliases with the current family checked and a note; a pick shows until Claude names the model',
+    'the model menu: the aliases with the current family checked, nothing more; a pick shows until Claude names the model',
     async (t) => {
       const l = await world(t, chromium, { mode: 'manual', modes: PLAIN });
       await showChat(l, S1);
@@ -300,9 +306,9 @@ test('the composer controls', async (t) => {
         'Opus to plan, Sonnet to work (opusplan)',
       ]);
       assert.deepEqual(await checked(l), ['Opus']);
-      assert.match(
-        (await l.page.locator('#chat .composer-menu-note').textContent()) ?? '',
-        /default for new sessions/,
+      assert.equal(
+        await l.page.locator('#chat .composer-menu:not([hidden]) > *:not(.composer-row)').count(),
+        0,
       );
       await l.page.locator('#chat .composer-row', { hasText: /^Sonnet$/ }).click();
       const act = await l.w.act(1);
@@ -317,6 +323,37 @@ test('the composer controls', async (t) => {
     },
   );
 
+  await t.test(
+    "a terminal opened after Claude's last message shows its launch's --model; a launch with opusplan checks opusplan",
+    async (t) => {
+      const now = String(BigInt(Date.now()) * 1_000_000n);
+      const l = await world(
+        t,
+        chromium,
+        { mode: 'manual', modes: PLAIN },
+        { launchModel: 'haiku', openedNs: now },
+      );
+      await showChat(l, S1);
+      l.w.send(frame(3, true, [agent('a1', 'claude-opus-5-5', 3)]));
+      await text(l, () => modelButton(l).textContent(), 'Haiku', 'the restarted launch');
+      const later = { ...agent('a2', 'claude-haiku-4-5', 4), ts: Date.now() + 60_000 };
+      l.w.send(frame(4, false, [later]));
+      await text(l, () => modelButton(l).textContent(), 'Haiku 4.5', 'Claude names it');
+
+      const plan = await world(
+        t,
+        chromium,
+        { mode: 'manual', modes: PLAIN },
+        { launchModel: 'opusplan' },
+      );
+      await showChat(plan, S1);
+      plan.w.send(frame(3, true, [agent('a1', 'claude-sonnet-5-5', 3)]));
+      await text(plan, () => modelButton(plan).textContent(), 'Sonnet 5.5', 'the model');
+      await modelButton(plan).click();
+      assert.deepEqual(await checked(plan), ['Opus to plan, Sonnet to work (opusplan)']);
+    },
+  );
+
   await t.test('a refused model keeps the model and says why', async (t) => {
     const l = await world(t, chromium, { mode: 'manual', modes: PLAIN });
     await showChat(l, S1);
@@ -325,12 +362,12 @@ test('the composer controls', async (t) => {
     await l.page.locator('#chat .composer-row', { hasText: 'Haiku' }).click();
     l.w.answer(await l.w.act(1), {
       ok: false,
-      error: 'the terminal has a draft; send it or clear it there',
+      error: 'Claude is working; change the model once it is idle',
     });
     await text(
       l,
       () => note(l).textContent(),
-      'The model did not change: the terminal has a draft; send it or clear it there.',
+      'The model did not change: Claude is working; change the model once it is idle.',
       'the refusal',
     );
     assert.equal(await modelButton(l).textContent(), 'Opus 5.5');

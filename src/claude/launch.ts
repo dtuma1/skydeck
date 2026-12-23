@@ -749,6 +749,49 @@ export function withNewChoices(
   return [...front, ...extra];
 }
 
+const MODE_FLAG = SPEC_BY_NAME.get('--permission-mode');
+const SKIP_FLAG = SPEC_BY_NAME.get('--dangerously-skip-permissions');
+const ALLOW_SKIP = '--allow-dangerously-skip-permissions';
+const ALLOW_SKIP_FLAG = SPEC_BY_NAME.get(ALLOW_SKIP);
+
+/** The alias or name of the last `--model` of a full launch command; null: none. */
+export function launchModel(launch: readonly string[] | null): string | null {
+  const models = parseLaunchArgs(launch?.slice(1) ?? []).flatMap((item) =>
+    item.kind === 'flag' && item.spec === MODEL_FLAG && item.values.length === 1 ? item.values : [],
+  );
+  return models.at(-1) ?? null;
+}
+
+/**
+ * S2 12.6: the flags of the composer's model change, a restart in place of the recorded flags:
+ * what a resume of `launch` passes on, without its `--model`, then `--model <model>`. With `mode`
+ * (the mode the footer shows) also without its `--permission-mode` and
+ * `--dangerously-skip-permissions`, then `--permission-mode <mode>`, and
+ * `--allow-dangerously-skip-permissions` when the launch let the cycle reach bypassPermissions.
+ */
+export function modelRestartFlags(
+  launch: readonly string[] | null,
+  model: string,
+  mode: string | null,
+): string[] {
+  const flags = parseLaunchArgs(launch === null ? [] : passedOnFlags(launch)).flatMap((item) =>
+    item.kind === 'flag' ? [item] : [],
+  );
+  const bypass = flags.some(
+    (flag) =>
+      flag.spec === SKIP_FLAG ||
+      flag.spec === ALLOW_SKIP_FLAG ||
+      (flag.spec === MODE_FLAG && flag.values[0] === 'bypassPermissions'),
+  );
+  const dropped = mode === null ? [MODEL_FLAG] : [MODEL_FLAG, MODE_FLAG, SKIP_FLAG];
+  const kept = flags.flatMap((flag) =>
+    dropped.includes(flag.spec ?? undefined) ? [] : flag.tokens,
+  );
+  if (mode === null) return [...kept, '--model', model];
+  const allow = bypass && !flags.some((flag) => flag.spec === ALLOW_SKIP_FLAG) ? [ALLOW_SKIP] : [];
+  return [...kept, ...allow, '--model', model, '--permission-mode', mode];
+}
+
 const SETTINGS_FLAG = SPEC_BY_NAME.get('--settings');
 
 /**

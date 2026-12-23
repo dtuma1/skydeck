@@ -118,4 +118,20 @@ describe('live modes', () => {
     await settle();
     assert.deepEqual(s.reads, [TERM_A, TERM_A], 'a terminal that does not count is not read');
   });
+
+  test("the read once more takes the terminal's session as it is then, not as it was", async () => {
+    const s = setup();
+    s.watched.add(S2);
+    s.launches.set(S2, ['--allow-dangerously-skip-permissions']);
+    s.footers.set(TERM_A, 'plan');
+    s.modes.look();
+    s.terminals = [terminal(TERM_A, S2)];
+    s.modes.again(TERM_A);
+    await settle();
+    await settle();
+    assert.deepEqual(s.modes.payload(TERM_A), {
+      mode: 'plan',
+      modes: ['manual', 'acceptEdits', 'plan', 'bypassPermissions', 'auto'],
+    });
+  });
 });

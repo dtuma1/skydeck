@@ -12,6 +12,7 @@ import {
   IDLE_GRACE_MS,
   modeChoices,
   modelChoices,
+  openedMsOf,
   placeholderFor,
   promptOf,
   sendNote,
@@ -293,7 +294,9 @@ describe('modeChoices', () => {
 });
 
 describe('modelChoices', () => {
-  const last = { model: 'claude-opus-5-5', v: 4, epoch: 1 };
+  const last = { model: 'claude-opus-5-5', v: 4, epoch: 1, ts: 1_000 };
+  const current = (shown: ReturnType<typeof modelChoices>) =>
+    shown.choices.filter((choice) => choice.current).map((choice) => choice.alias);
   const labels = ['fable', 'opus', 'sonnet', 'haiku', 'opusplan'];
   test("Claude's last model as the header says it, its family checked", () => {
     const shown = modelChoices(last, null);
@@ -317,11 +320,40 @@ describe('modelChoices', () => {
       kept.choices.filter((choice) => choice.current).map((choice) => choice.alias),
       ['sonnet'],
     );
-    const later = modelChoices({ model: 'claude-sonnet-5-5', v: 5, epoch: 1 }, picked);
+    const later = modelChoices({ model: 'claude-sonnet-5-5', v: 5, epoch: 1, ts: 2_000 }, picked);
     assert.equal(later.value, 'Sonnet 5.5');
     assert.equal(later.picked, null);
     assert.equal(modelChoices({ ...last, epoch: 2 }, picked).picked, null, 'another epoch');
     assert.equal(modelChoices(null, picked).value, 'Sonnet');
+  });
+  test("the launch's --model while Claude's last message is older than the terminal (a restart with a model)", () => {
+    const restarted = { model: 'haiku' as const, openedMs: 1_500 };
+    const shown = modelChoices(last, null, restarted);
+    assert.equal(shown.value, 'Haiku');
+    assert.deepEqual(current(shown), ['haiku']);
+    assert.equal(modelChoices(null, null, restarted).value, 'Haiku', 'no message yet');
+    const named = modelChoices({ ...last, model: 'claude-haiku-4-5', ts: 1_600 }, null, restarted);
+    assert.equal(named.value, 'Haiku 4.5', "Claude's next message names it");
+    assert.equal(modelChoices(last, null, { model: null, openedMs: 1_500 }).value, 'Opus 5.5');
+    assert.equal(modelChoices({ ...last, ts: null }, null, restarted).value, 'Opus 5.5');
+  });
+  test('a launch with opusplan checks opusplan while Claude answers as Opus or Sonnet', () => {
+    const plan = { model: 'opusplan' as const, openedMs: 500 };
+    assert.deepEqual(current(modelChoices(last, null, plan)), ['opusplan']);
+    const sonnet = { model: 'claude-sonnet-5-5', v: 5, epoch: 1, ts: 2_000 };
+    const work = modelChoices(sonnet, null, plan);
+    assert.equal(work.value, 'Sonnet 5.5');
+    assert.deepEqual(current(work), ['opusplan']);
+    const haiku = { model: 'claude-haiku-4-5', v: 6, epoch: 1, ts: 3_000 };
+    assert.deepEqual(current(modelChoices(haiku, null, plan)), ['haiku'], 'a /model since');
+  });
+});
+
+describe('openedMsOf', () => {
+  test('nanoseconds as text to milliseconds; null for what is no number', () => {
+    assert.equal(openedMsOf('1794470400000000000'), 1794470400000);
+    assert.equal(openedMsOf(''), null);
+    assert.equal(openedMsOf('12x'), null);
   });
 });
 

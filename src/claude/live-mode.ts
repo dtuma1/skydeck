@@ -18,6 +18,16 @@ export const CYCLE: readonly PermissionMode[] = [
   'auto',
 ];
 
+/** The name of each mode as its footer says it (`⏵⏵ bypass permissions on`). */
+export const FOOTER_NAMES: Readonly<Record<PermissionMode, string>> = {
+  manual: 'manual',
+  acceptEdits: 'accept edits',
+  plan: 'plan',
+  auto: 'auto',
+  dontAsk: "don't ask",
+  bypassPermissions: 'bypass permissions',
+};
+
 const FOOTER_RULE = /^─{20,}$/;
 
 const WORDS: readonly (readonly [RegExp, PermissionMode])[] = [

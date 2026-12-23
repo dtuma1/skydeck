@@ -19,7 +19,9 @@ import { join } from 'node:path';
 
 import pkg from '../../package.json' with { type: 'json' };
 import { permissionHookGroup } from '../claude/hook-settings.ts';
+import { launchModel } from '../claude/launch.ts';
 import { liveStatusOf } from '../claude/live.ts';
+import { isModelAlias } from '../claude/new-choices.ts';
 import { procStartFromStat } from '../claude/procstat.ts';
 import { SkydeckError } from '../platform/errors.ts';
 import { isoFromNs } from '../platform/time.ts';
@@ -874,18 +876,22 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       if (after === 'refresh') fill.refreshed();
       else if (after === 'parked' || !parkedSyncing) fill.run();
     };
+    /** The session's recorded launch, as the last tick's rows have it; null: none. */
+    const launchOf = (session: string): readonly string[] | null =>
+      tick?.rows().find((row) => row.id === session)?.session.launch ?? null;
     const sends = createSends({
       hub: created,
       clock,
       live: (sessionId) =>
         liveStatusOf(deck.platform.files, deck.platform.proc, deck.places.claudeHome, sessionId),
+      launch: launchOf,
       log,
     });
     const liveModes = createLiveModes({
       hub: created,
       read: (term) => sends.liveMode(term),
       watched: (session) => chats.watching(session),
-      launch: (session) => tick?.rows().find((row) => row.id === session)?.session.launch ?? null,
+      launch: launchOf,
       changed: () => {
         pages.pushList();
       },
@@ -1044,7 +1050,13 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         favicon: assets.favicon(deck.config.window.icon),
         terminals: message.terminals.map((term) => {
           const liveMode = liveModes.payload(term.id);
-          return { ...term, ownsSize: false, ...(liveMode !== undefined && { liveMode }) };
+          const model = term.sessionId === null ? null : launchModel(launchOf(term.sessionId));
+          return {
+            ...term,
+            ownsSize: false,
+            ...(liveMode !== undefined && { liveMode }),
+            ...(isModelAlias(model) && { launchModel: model }),
+          };
         }),
         // Issue #199: the sessions' shells, never rows or terminals of the list.
         shells: created.shells().map((shell) => ({
