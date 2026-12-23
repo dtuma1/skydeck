@@ -581,15 +581,19 @@ export function refuseResumeFlags(flags: readonly string[]): void {
  * Refuses (UsageError) a directory a new session cannot start in: "the directory <dir> is not
  * absolute", "… does not exist" (nothing there, or no directory: a file), "… cannot be checked
  * (<reason>)". The directory is sanitised in the message: the window's form passes what was typed.
+ * `readable` is the path read for `dir` (drive.ts readablePath); null is "does not exist".
  */
-export function refuseDirectory(files: Files, dir: string): void {
+export function refuseDirectory(files: Files, dir: string, readable: string | null = dir): void {
   const shown = sanitize(dir);
   if (!isAbsolute(dir)) {
     throw new UsageError(`the directory ${shown} is not absolute`);
   }
+  if (readable === null) {
+    throw new UsageError(`the directory ${shown} does not exist`);
+  }
   let kind: string | null;
   try {
-    kind = files.stat(dir)?.kind ?? null;
+    kind = files.stat(readable)?.kind ?? null;
   } catch (error) {
     throw new UsageError(`the directory ${shown} cannot be checked (${describeError(error)})`);
   }

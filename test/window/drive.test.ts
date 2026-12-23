@@ -4,7 +4,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { driveC, readablePath, readableWindowsPath } from '../../src/window/drive.ts';
+import {
+  driveC,
+  readablePath,
+  readableWindowsPath,
+  windowsLinuxPath,
+} from '../../src/window/drive.ts';
 
 const REAL = { PATH: '/usr/bin' };
 const MARKED = { SKYDECK_TEST_NO_WINDOWS: '1' };
@@ -93,4 +98,11 @@ test('readableWindowsPath refuses what is not an absolute Windows path, and . or
   ]) {
     assert.equal(readableWindowsPath(REAL, path), null, path);
   }
+});
+
+test('windowsLinuxPath is the /mnt/<letter>/ path whatever the sandbox: what is written, not what is read', () => {
+  assert.equal(windowsLinuxPath('C:\\Users\\me\\'), '/mnt/c/Users/me');
+  assert.equal(windowsLinuxPath('D:\\'), '/mnt/d');
+  assert.equal(windowsLinuxPath('C:\\a\\..\\b'), null);
+  assert.equal(windowsLinuxPath('C:Users'), null);
 });

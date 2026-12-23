@@ -31,6 +31,7 @@ import type { Settings, SettingKey } from '../../src/window/settings.ts';
 import type { SettingPayload, SettingsPayload } from '../../src/window/protocol.ts';
 import { deckWith, testDeck } from '../helpers/deck.ts';
 import type { TestDeck } from '../helpers/deck.ts';
+import type { TestPlatformOptions } from '../helpers/platform.ts';
 
 /** The two lists the owner decided ("plain values only", 2026-11-20). */
 const CHANGEABLE = [
@@ -123,7 +124,7 @@ interface World {
 function world(
   t: Parameters<typeof testDeck>[0],
   file: string | Record<string, unknown> | null = {},
-  env: Record<string, string> = {},
+  env: TestPlatformOptions['env'] = {},
 ): World {
   const d = testDeck(t, { env });
   const path = d.places.configPath;
@@ -955,19 +956,28 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
     assert.equal(w.d.deck.config.window.newDir, null);
   });
 
-  test('window.newDir as typed: ~ and ~/… in the home, a path of the WSL distribution the server runs in, in either slash and any case, and a drive path, are saved as the absolute path they name, without spaces or trailing slashes; another distribution, a Windows path outside WSL and a bare name are refused in words that say what to type, nothing changed', (t) => {
-    const w = world(t, { prRefreshMinutes: 7 }, { WSL_DISTRO_NAME: 'Ubuntu' });
+  test('window.newDir as typed: ~ and ~/… in the home, a path of the WSL distribution the server runs in (either slash, any case), a drive path and a path in double quotes are saved as the absolute path they name, normalised, without spaces or a trailing slash; another distribution, another computer, another user’s home, a control character, a Windows path while WSL_DISTRO_NAME is unset and a path that is not full are refused in words that say what to type, nothing changed', (t) => {
+    const w = world(t, { prRefreshMinutes: 7 }, (s) => ({
+      WSL_DISTRO_NAME: 'Ubuntu',
+      SKYDECK_TEST_MNT_C: join(s.root, 'c'),
+    }));
+    const env = w.d.deck.platform.env;
+    assert.equal(env['SKYDECK_TEST_NO_WINDOWS'], '1', 'nothing under the real /mnt is read');
     const home = w.d.deck.platform.homeDir;
     const work = join(home, 'projects', 'dx-claude');
     mkdirSync(work, { recursive: true });
+    mkdirSync(join(env['SKYDECK_TEST_MNT_C'] ?? '', 'work', 'app'), { recursive: true });
     const taken: [string, string][] = [
       ['~', home],
       ['~/', home],
       ['  ~/projects/dx-claude/  ', work],
-      [`\\\\wsl.localhost\\Ubuntu${work.replaceAll('/', '\\')}`, work],
+      ['~/projects/./other/../dx-claude', work],
+      [`"\\\\wsl.localhost\\Ubuntu${work.replaceAll('/', '\\')}"`, work],
       [`\\\\wsl$\\ubuntu${work.replaceAll('/', '\\')}\\`, work],
       [`//WSL.localhost/Ubuntu${work}/`, work],
       [`${work}//`, work],
+      ['C:\\work\\app\\', '/mnt/c/work/app'],
+      ['c:/work/app', '/mnt/c/work/app'],
     ];
     for (const [typed, saved] of taken) {
       const outcome = w.settings.set('window.newDir', typed);
@@ -980,6 +990,10 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
     assert.equal(w.d.deck.config.window.newDir, null);
     assert.equal(w.settings.set('window.newDir', work).ok, true);
 
+    const notFull = (typed: string): [string, string] => [
+      typed,
+      `the directory ${typed} is not a full path; type one such as ~/… or /…`,
+    ];
     const refusedCases: [string, string][] = [
       [
         '\\\\wsl.localhost\\Debian\\home\\u',
@@ -994,6 +1008,25 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
         `the directory projects/dx-claude/ is not a full path; type one like ~/projects/dx-claude or ${work}`,
       ],
       ['C:\\no-such-folder\\x', 'the directory /mnt/c/no-such-folder/x does not exist'],
+      ['D:\\work', 'the directory /mnt/d/work does not exist'],
+      [
+        '\\\\server\\share',
+        'the directory \\\\server\\share is on another computer; type a folder of this one, such as ~/… or /…',
+      ],
+      [
+        '~user',
+        'the directory ~user is in the home of another user; type its full path, such as /home/…',
+      ],
+      [
+        '~user/x',
+        'the directory ~user/x is in the home of another user; type its full path, such as /home/…',
+      ],
+      [`${work}\u202e`, `the directory ${work} holds a control character; type it without one`],
+      notFull('~\\x'),
+      notFull('C:foo'),
+      notFull('C:\\a\\..\\b'),
+      notFull('\\\\?\\C:\\x'),
+      notFull('\\\\wsl.localhost\\'),
     ];
     for (const [typed, message] of refusedCases) {
       const outcome = w.settings.set('window.newDir', typed);
@@ -1006,9 +1039,12 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
     const outsideCases: [string, string][] = [
       [
         '\\\\wsl.localhost\\Ubuntu\\home',
-        'the directory \\\\wsl.localhost\\Ubuntu\\home is in WSL, and skydeck does not run in WSL',
+        'the directory \\\\wsl.localhost\\Ubuntu\\home is in WSL, but WSL_DISTRO_NAME is not set, so skydeck cannot tell which distribution it runs in',
       ],
-      ['C:\\Users', 'the directory C:\\Users is a Windows path, and skydeck does not run in WSL'],
+      [
+        'C:\\Users',
+        'the directory C:\\Users is a Windows path, but WSL_DISTRO_NAME is not set, so skydeck cannot tell that it runs in WSL',
+      ],
     ];
     for (const [typed, message] of outsideCases) {
       const outcome = outside.settings.set('window.newDir', typed);

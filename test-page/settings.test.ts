@@ -1054,7 +1054,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
               labelled: true,
               control: 'text',
               value: '',
-              hint: ['~/…, /… or \\\\wsl.localhost\\…. Empty: the selected session’s.'],
+              hint: ['~/… or \\\\wsl.localhost\\…. Empty: the selected or latest.'],
               mark: [],
             },
             {
