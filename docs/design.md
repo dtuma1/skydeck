@@ -42,10 +42,12 @@ section first.
 3. **A broken skydeck never disturbs a session.** The hook always exits 0, is fast and prints
    nothing, but for one constant line of context at the start of a session in a skydeck window
    terminal (5.1). It does not depend on Node.js or on the database. (In the fork, a session the
-   window launches also gets a separate `http` PermissionRequest hook through `--settings`, which
-   Claude Code calls directly and which the window's server holds until the user answers in the
-   chat; `bin/skydeck-hook` is not part of it and still never waits. A server that is gone or
-   does not answer leaves Claude Code its own dialog: design-step-2.md 8.2.10.)
+   window launches also gets a separate `command` PermissionRequest hook through `--settings`,
+   `bin/skydeck-permission-hook.mjs`, which sends the request to the window's server over its unix
+   socket and waits while the server holds it until the user answers in the chat. It is a program
+   of its own because it waits and needs Node.js; `bin/skydeck-hook` is not part of it and still
+   never waits. A server that is gone or does not answer leaves Claude Code its own dialog:
+   design-step-2.md 8.2.10.)
 4. **No conversation content.** skydeck stores no prompt text and no assistant output — not in the
    database, not in logs, not in test fixtures. The one exception is the spool: a prompt passed on
    the command line is part of the recorded launch command and can sit in a private spool file

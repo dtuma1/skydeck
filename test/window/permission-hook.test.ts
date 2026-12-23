@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import {
   chmodSync,
   lstatSync,
@@ -13,89 +14,51 @@ import { createServer, request } from 'node:http';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { dirname, join } from 'node:path';
 import { describe, test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
 
 import type { PermissionRequest } from '../../src/claude/permission-request.ts';
+import { permissionHookGroup } from '../../src/claude/hook-settings.ts';
 import {
   createLaunchSettings,
   HOOK_PATH,
-  hookGroup,
+  hookCommand,
   hookRoute,
   hookSettingsJson,
-  loadHookToken,
   MAX_BODY,
-  sameToken,
   writeHookSettings,
 } from '../../src/window/permission-hook.ts';
 import { createPrompts } from '../../src/window/prompts.ts';
 import type { Prompts } from '../../src/window/prompts.ts';
 import { fakeClock, S1, S2, T0, testPlatform } from '../helpers/platform.ts';
 
-const TOKEN = 'ab'.repeat(32);
+const COMMAND = "'/n o/node' /app/bin/skydeck-permission-hook.mjs /run/server.sock";
 const mode = (path: string): number => lstatSync(path).mode & 0o777;
 
-describe('the token', () => {
-  test('sameToken: exactly the token, nothing shorter, longer or absent', () => {
-    assert.equal(sameToken(TOKEN, TOKEN), true);
-    assert.equal(sameToken(TOKEN.slice(1), TOKEN), false);
-    assert.equal(sameToken(`${TOKEN}0`, TOKEN), false);
-    assert.equal(sameToken(TOKEN.replace(/.$/, 'c'), TOKEN), false);
-    assert.equal(sameToken(null, TOKEN), false);
-    assert.equal(sameToken('', TOKEN), false);
-  });
-
-  test('made once as 64 hex digits in a 0600 file, then read back; a file without one is replaced', (t) => {
-    const { platform, sandbox } = testPlatform(t);
-    const file = join(sandbox.home, 'token');
-    const made = loadHookToken(platform.files, file, platform.randomBytes);
-    assert.match(made, /^[0-9a-f]{64}$/);
-    assert.equal(mode(file), 0o600);
-    assert.equal(loadHookToken(platform.files, file, platform.randomBytes), made);
-    writeFileSync(file, 'not a token');
-    const again = loadHookToken(platform.files, file, platform.randomBytes);
-    assert.match(again, /^[0-9a-f]{64}$/);
-    assert.notEqual(again, made);
-    assert.equal(mode(file), 0o600);
-  });
-
-  test('a symbolic link is refused', (t) => {
-    const { platform, sandbox } = testPlatform(t);
-    const file = join(sandbox.home, 'token');
-    writeFileSync(join(sandbox.home, 'elsewhere'), TOKEN);
-    symlinkSync(join(sandbox.home, 'elsewhere'), file);
-    assert.throws(() => loadHookToken(platform.files, file, platform.randomBytes), /regular file/);
-  });
-});
-
 describe('the settings file', () => {
-  test('one http PermissionRequest hook to the server, with the token in a header, not the address', () => {
-    assert.deepEqual(JSON.parse(hookSettingsJson(7681, TOKEN)), {
+  test('one command PermissionRequest hook; its words are quoted for sh', () => {
+    const command = hookCommand("/n o/node's", '/app', '/run/x/server.sock');
+    assert.equal(
+      command,
+      "'/n o/node'\\''s' /app/bin/skydeck-permission-hook.mjs /run/x/server.sock",
+    );
+    assert.deepEqual(JSON.parse(hookSettingsJson(COMMAND)), {
       hooks: {
         PermissionRequest: [
-          {
-            matcher: '*',
-            hooks: [
-              {
-                type: 'http',
-                url: 'http://127.0.0.1:7681/hook/permission',
-                headers: { Authorization: `Bearer ${TOKEN}` },
-                timeout: 600,
-              },
-            ],
-          },
+          { matcher: '*', hooks: [{ type: 'command', command: COMMAND, timeout: 600 }] },
         ],
       },
     });
   });
 
-  test('written with mode 0600, and rewritten when the port changed', (t) => {
+  test('written with mode 0600, and rewritten when the command changed', (t) => {
     const { platform, sandbox } = testPlatform(t);
     const file = join(sandbox.home, 'hook.json');
-    writeHookSettings(platform.files, file, 7681, TOKEN);
+    writeHookSettings(platform.files, file, COMMAND);
     assert.equal(mode(file), 0o600);
-    assert.equal(readFileSync(file, 'utf8'), hookSettingsJson(7681, TOKEN));
-    writeHookSettings(platform.files, file, 7682, TOKEN);
-    assert.equal(readFileSync(file, 'utf8'), hookSettingsJson(7682, TOKEN));
+    assert.equal(readFileSync(file, 'utf8'), hookSettingsJson(COMMAND));
+    writeHookSettings(platform.files, file, `${COMMAND}2`);
+    assert.equal(readFileSync(file, 'utf8'), hookSettingsJson(`${COMMAND}2`));
     assert.equal(mode(file), 0o600);
   });
 });
@@ -103,7 +66,7 @@ describe('the settings file', () => {
 describe('the command a window terminal starts', () => {
   const rig = (
     t: TestContext,
-    group: Record<string, unknown> | null = hookGroup(7681, TOKEN),
+    group: Record<string, unknown> | null = permissionHookGroup(COMMAND),
     pending: () => boolean = () => false,
   ) => {
     const { platform, sandbox } = testPlatform(t);
@@ -168,7 +131,7 @@ describe('the command a window terminal starts', () => {
     assert.deepEqual(argv, ['claude', '--settings', copy, '--resume', S1]);
     assert.deepEqual(JSON.parse(readFileSync(copy, 'utf8')), {
       model: 'opus',
-      hooks: { PermissionRequest: [{ matcher: 'Bash', hooks: [] }, hookGroup(7681, TOKEN)] },
+      hooks: { PermissionRequest: [{ matcher: 'Bash', hooks: [] }, permissionHookGroup(COMMAND)] },
     });
     assert.equal(mode(copy), 0o600);
     assert.equal(readFileSync(join(dir, 't1.flag'), 'utf8'), 'mine.json');
@@ -186,7 +149,7 @@ describe('the command a window terminal starts', () => {
     assert.deepEqual(argv, ['claude', '--settings', join(dir, 't2.json')]);
     assert.deepEqual(JSON.parse(readFileSync(join(dir, 't2.json'), 'utf8')), {
       env: { A: '1' },
-      hooks: { PermissionRequest: [hookGroup(7681, TOKEN)] },
+      hooks: { PermissionRequest: [permissionHookGroup(COMMAND)] },
     });
     assert.equal(readFileSync(join(dir, 't2.flag'), 'utf8'), inline);
   });
@@ -257,19 +220,24 @@ describe('the command a window terminal starts', () => {
 });
 
 /** A route test whose check is gone holds its request: it fails at this deadline, never hangs. */
-const LIMIT = { timeout: 5000 };
+const LIMIT = { timeout: 10_000 };
+const PROGRAM = fileURLToPath(new URL('../../bin/skydeck-permission-hook.mjs', import.meta.url));
 
 interface Route {
-  port: number;
+  socket: string;
+  /** Ends every connection, as a server that dies does. */
+  drop(): void;
   prompts: Prompts;
   held: PermissionRequest[];
   logs: string[];
 }
 
+/** hookRoute on a socket in a 0700 directory of the sandbox, as server.sock is. */
 async function route(
   t: TestContext,
   answerable: (session: string) => boolean = (session) => session === S1,
 ): Promise<Route> {
+  const { sandbox } = testPlatform(t);
   const clock = fakeClock(T0);
   const logs: string[] = [];
   const held: PermissionRequest[] = [];
@@ -284,23 +252,19 @@ async function route(
       return prompts.receive(input, reply);
     },
   };
-  let port = 0;
-  const handle = hookRoute({
-    port: () => port,
-    token: TOKEN,
-    prompts: watched,
-    answerable,
-    log: () => {},
-  });
+  const handle = hookRoute({ prompts: watched, answerable, log: () => {} });
+  const dir = join(sandbox.root, 'run');
+  mkdirSync(dir, { mode: 0o700 });
+  chmodSync(dir, 0o700);
+  const socket = join(dir, 'server.sock');
   const server = createServer((req: IncomingMessage, res: ServerResponse) => handle(req, res));
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  port = (server.address() as { port: number }).port;
+  await new Promise<void>((resolve) => server.listen(socket, resolve));
   t.after(() => {
     prompts.stop();
     server.closeAllConnections();
     server.close();
   });
-  return { port, prompts: watched, held, logs };
+  return { socket, drop: () => server.closeAllConnections(), prompts: watched, held, logs };
 }
 
 interface Sent {
@@ -309,25 +273,14 @@ interface Sent {
 }
 
 function post(
-  port: number,
-  options: {
-    token?: string | null;
-    query?: string;
-    body?: string;
-    method?: string;
-    headers?: Record<string, string>;
-    end?: boolean;
-  },
+  socket: string,
+  options: { body?: string; method?: string; headers?: Record<string, string>; end?: boolean },
 ): Sent {
-  const token = options.token === undefined ? TOKEN : options.token;
-  const auth: Record<string, string> = token === null ? {} : { Authorization: `Bearer ${token}` };
-  const body = options.body ?? '';
   const req = request({
-    host: '127.0.0.1',
-    port,
-    path: `${HOOK_PATH}${options.query ?? ''}`,
+    socketPath: socket,
+    path: HOOK_PATH,
     method: options.method ?? 'POST',
-    headers: { 'Content-Type': 'application/json', ...auth, ...options.headers },
+    headers: { 'Content-Type': 'application/json', ...options.headers },
   });
   const status = new Promise<{ status: number; body: string }>((resolve, reject) => {
     req.on('response', (res) => {
@@ -339,9 +292,27 @@ function post(
     req.on('error', reject);
   });
   status.catch(() => {});
-  req.write(body);
+  req.write(options.body ?? '');
   if (options.end !== false) req.end();
   return { status, abort: () => req.destroy() };
+}
+
+interface Ran {
+  done: Promise<{ code: number | null; stdout: string }>;
+  kill(): void;
+}
+
+/** The hook program as Claude Code runs it: the request on stdin, the reply on stdout. */
+function runHook(socket: string, body: string): Ran {
+  const child = spawn(process.execPath, [PROGRAM, socket], { stdio: ['pipe', 'pipe', 'inherit'] });
+  let stdout = '';
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk: string) => (stdout += chunk));
+  const done = new Promise<{ code: number | null; stdout: string }>((resolve) => {
+    child.on('close', (code) => resolve({ code, stdout }));
+  });
+  child.stdin.end(body);
+  return { done, kill: () => child.kill('SIGTERM') };
 }
 
 const hookBody = (fields: Record<string, unknown> = {}): string =>
@@ -354,7 +325,7 @@ const hookBody = (fields: Record<string, unknown> = {}): string =>
   });
 
 const until = async (check: () => boolean, what: string): Promise<void> => {
-  for (let i = 0; i < 200; i++) {
+  for (let i = 0; i < 500; i++) {
     if (check()) return;
     await new Promise((resolve) => setTimeout(resolve, 10));
   }
@@ -364,7 +335,7 @@ const until = async (check: () => boolean, what: string): Promise<void> => {
 describe('POST /hook/permission', () => {
   test('a held request is answered once the page answers it', LIMIT, async (t) => {
     const r = await route(t);
-    const sent = post(r.port, { body: hookBody() });
+    const sent = post(r.socket, { body: hookBody() });
     await until(() => r.prompts.current(S1) !== null, 'the request held');
     const id = r.prompts.current(S1)!.id;
     assert.deepEqual(r.prompts.answer(S1, id, { kind: 'allow' }), { ok: true });
@@ -375,42 +346,9 @@ describe('POST /hook/permission', () => {
     });
   });
 
-  test('a wrong or missing token is refused before the body is read', LIMIT, async (t) => {
+  test('a body still coming: nothing answered yet', LIMIT, async (t) => {
     const r = await route(t);
-    for (const token of [null, '', TOKEN.slice(2), 'cd'.repeat(32)]) {
-      const sent = post(r.port, {
-        token,
-        body: '{"session_id":',
-        headers: { 'Content-Length': '100000' },
-        end: false,
-      });
-      const got = await sent.status;
-      assert.equal(got.status, 403, String(token));
-      sent.abort();
-    }
-    assert.deepEqual(r.held, []);
-  });
-
-  test('a token in the address, or not as a Bearer header, is refused', LIMIT, async (t) => {
-    const r = await route(t);
-    const cases: { token?: null; query?: string; headers?: Record<string, string> }[] = [
-      { token: null, query: `?token=${TOKEN}` },
-      { query: `?token=${TOKEN}` },
-      { query: '?x=1' },
-      { token: null, headers: { Authorization: TOKEN } },
-      { token: null, headers: { Authorization: `bearer ${TOKEN}` } },
-      { token: null, headers: { 'X-Skydeck-Token': TOKEN } },
-    ];
-    for (const options of cases) {
-      const got = await post(r.port, { ...options, body: hookBody() }).status;
-      assert.equal(got.status, 403, JSON.stringify(options));
-    }
-    assert.deepEqual(r.held, []);
-  });
-
-  test('the right token with a body still coming: nothing answered yet', LIMIT, async (t) => {
-    const r = await route(t);
-    const sent = post(r.port, {
+    const sent = post(r.socket, {
       body: '{"session_id":',
       headers: { 'Content-Length': '1000' },
       end: false,
@@ -423,34 +361,20 @@ describe('POST /hook/permission', () => {
     sent.abort();
   });
 
-  test(
-    'a browser’s request (it carries an Origin) is refused, also with the token',
-    LIMIT,
-    async (t) => {
-      const r = await route(t);
-      const got = await post(r.port, {
-        body: hookBody(),
-        headers: { Origin: 'http://127.0.0.1:1' },
-      }).status;
-      assert.equal(got.status, 403);
-      assert.deepEqual(r.held, []);
-    },
-  );
-
   test('another method is 405 with Allow: POST', LIMIT, async (t) => {
     const r = await route(t);
-    const got = await post(r.port, { method: 'GET' }).status;
+    const got = await post(r.socket, { method: 'GET' }).status;
     assert.equal(got.status, 405);
   });
 
   test('a body above the limit is 413', LIMIT, async (t) => {
     const r = await route(t);
-    const told = await post(r.port, {
+    const told = await post(r.socket, {
       headers: { 'Content-Length': String(MAX_BODY + 1) },
       end: false,
     }).status;
     assert.equal(told.status, 413);
-    const sent = await post(r.port, { body: `{"x":"${'y'.repeat(MAX_BODY)}"}` }).status;
+    const sent = await post(r.socket, { body: `{"x":"${'y'.repeat(MAX_BODY)}"}` }).status;
     assert.equal(sent.status, 413);
     assert.deepEqual(r.held, []);
   });
@@ -463,7 +387,7 @@ describe('POST /hook/permission', () => {
       hookBody({ hook_event_name: 'Stop' }),
       hookBody({ session_id: 'x' }),
     ]) {
-      assert.equal((await post(r.port, { body }).status).status, 400, body);
+      assert.equal((await post(r.socket, { body }).status).status, 400, body);
     }
     assert.deepEqual(r.held, []);
   });
@@ -475,21 +399,119 @@ describe('POST /hook/permission', () => {
       let shown = false;
       const r = await route(t, (session) => session === S1 && shown);
       for (const session of [S1, S2]) {
-        const got = await post(r.port, { body: hookBody({ session_id: session }) }).status;
+        const got = await post(r.socket, { body: hookBody({ session_id: session }) }).status;
         assert.deepEqual([got.status, got.body], [200, '{}'], session);
       }
       assert.deepEqual(r.held, []);
       shown = true;
-      post(r.port, { body: hookBody() });
+      post(r.socket, { body: hookBody() });
       await until(() => r.prompts.current(S1) !== null, 'held once its chat is shown');
     },
   );
 
-  test('Claude closing the request cancels it', LIMIT, async (t) => {
+  test('closing the request cancels it', LIMIT, async (t) => {
     const r = await route(t);
-    const sent = post(r.port, { body: hookBody() });
+    const sent = post(r.socket, { body: hookBody() });
     await until(() => r.prompts.current(S1) !== null, 'the request held');
     sent.abort();
+    await until(() => r.prompts.current(S1) === null, 'the request cancelled');
+    assert.ok(r.logs.some((line) => line.endsWith('(cancelled)')));
+  });
+});
+
+describe('the hook program', () => {
+  test('prints the answer the page gave, and exits 0', LIMIT, async (t) => {
+    const r = await route(t);
+    const ran = runHook(r.socket, hookBody());
+    await until(() => r.prompts.current(S1) !== null, 'the request held');
+    r.prompts.answer(S1, r.prompts.current(S1)!.id, { kind: 'deny' });
+    const { code, stdout } = await ran.done;
+    assert.equal(code, 0);
+    assert.deepEqual(JSON.parse(stdout), {
+      hookSpecificOutput: {
+        hookEventName: 'PermissionRequest',
+        decision: { behavior: 'deny', message: 'The user denied this tool call', interrupt: true },
+      },
+    });
+  });
+
+  test('a request the server refuses or does not hold: {}', LIMIT, async (t) => {
+    const r = await route(t);
+    for (const body of ['not json', hookBody({ session_id: S2 })]) {
+      assert.deepEqual(await runHook(r.socket, body).done, { code: 0, stdout: '{}\n' }, body);
+    }
+  });
+
+  test(
+    'no server, or a socket others could have made: {}, and nothing is sent',
+    LIMIT,
+    async (t) => {
+      const r = await route(t);
+      const run = dirname(r.socket);
+      const body = hookBody();
+      assert.deepEqual(await runHook(join(run, 'none.sock'), body).done, {
+        code: 0,
+        stdout: '{}\n',
+      });
+      symlinkSync(r.socket, join(run, 'link.sock'));
+      assert.deepEqual(await runHook(join(run, 'link.sock'), body).done, {
+        code: 0,
+        stdout: '{}\n',
+      });
+      chmodSync(run, 0o755);
+      assert.deepEqual(await runHook(r.socket, body).done, { code: 0, stdout: '{}\n' });
+      chmodSync(run, 0o700);
+      assert.deepEqual(r.held, []);
+    },
+  );
+
+  test('the server dropping or stopping a held request: {}', LIMIT, async (t) => {
+    const r = await route(t);
+    const dropped = runHook(r.socket, hookBody());
+    await until(() => r.prompts.current(S1) !== null, 'the request held');
+    r.drop();
+    assert.deepEqual(await dropped.done, { code: 0, stdout: '{}\n' });
+    const stopped = runHook(r.socket, hookBody());
+    await until(() => r.prompts.current(S1) !== null, 'held again');
+    r.prompts.stop();
+    assert.deepEqual(await stopped.done, { code: 0, stdout: '{}\n' });
+  });
+
+  test('a 200 reply that is not a JSON object: {}', LIMIT, async (t) => {
+    const { sandbox } = testPlatform(t);
+    const dir = join(sandbox.root, 'run');
+    mkdirSync(dir, { mode: 0o700 });
+    chmodSync(dir, 0o700);
+    const socket = join(dir, 'server.sock');
+    let reply = '';
+    const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+      req.resume();
+      req.on('end', () => res.end(reply));
+    });
+    await new Promise<void>((resolve) => server.listen(socket, resolve));
+    t.after(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+    for (const body of ['[]', '"allow"', 'null', '{"hookSpecificOutput":', '']) {
+      reply = body;
+      assert.deepEqual(await runHook(socket, hookBody()).done, { code: 0, stdout: '{}\n' }, body);
+    }
+  });
+
+  test('a file that is not a socket: {}', LIMIT, async (t) => {
+    const r = await route(t);
+    const file = join(dirname(r.socket), 'file.sock');
+    writeFileSync(file, '', { mode: 0o600 });
+    assert.deepEqual(await runHook(file, hookBody()).done, { code: 0, stdout: '{}\n' });
+    assert.deepEqual(r.held, []);
+  });
+
+  test('ended by Claude Code: its request is cancelled', LIMIT, async (t) => {
+    const r = await route(t);
+    const ran = runHook(r.socket, hookBody());
+    await until(() => r.prompts.current(S1) !== null, 'the request held');
+    ran.kill();
     await until(() => r.prompts.current(S1) === null, 'the request cancelled');
     assert.ok(r.logs.some((line) => line.endsWith('(cancelled)')));
   });

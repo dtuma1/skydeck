@@ -10,6 +10,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 
 import { failureKind } from './auth.ts';
 import type { Tokens } from './auth.ts';
+import { HOOK_PATH } from './permission-hook.ts';
 import { parseControlRequest } from './protocol.ts';
 import type {
   ControlRequest,
@@ -74,6 +75,8 @@ export interface ControlDeps {
    * command line sees it (the fake serve's default).
    */
   envDigest?: (key: Uint8Array) => EnvDigestAnswer;
+  /** The fork's `/hook/permission` (S2 8.2.10), whole requests; absent: 404 as any unknown route. */
+  permission?: (req: IncomingMessage, res: ServerResponse) => void;
 }
 
 interface Answer {
@@ -315,6 +318,10 @@ export function controlHandler(
   };
 
   return (req, res) => {
+    if (deps.permission !== undefined && req.url === HOOK_PATH) {
+      deps.permission(req, res);
+      return;
+    }
     const declared = Number(req.headers['content-length'] ?? '0');
     if (declared > BODY_LIMIT) {
       send(res, refusal(413, 'body: too large'), true);

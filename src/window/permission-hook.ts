@@ -1,9 +1,8 @@
 /**
- * The `http` PermissionRequest hook of the window's launches (fork plan unit 4, S2 8.2.10, 15.2):
- * its token, the settings file `--settings` names, and the route `POST /hook/permission` on the
- * window's HTTP listener. The token is checked in constant time before a byte of the body is read.
+ * The `command` PermissionRequest hook of the window's launches (fork plan unit 4, S2 8.2.10,
+ * 15.3): the command, the settings file `--settings` names, and the route `POST /hook/permission`
+ * on server.sock, which only the user's own processes reach.
  */
-import { timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { posix } from 'node:path';
 
@@ -17,56 +16,22 @@ import { settingsValues, withSettings } from '../claude/launch.ts';
 import { NO_DECISION, parsePermissionRequest } from '../claude/permission-request.ts';
 import type { HookReply } from '../claude/permission-request.ts';
 import type { Files } from '../platform/types.ts';
-import { securityHeaders } from './assets.ts';
+import { shellJoin } from '../text/shell.ts';
 import type { Prompts } from './prompts.ts';
 
 export const HOOK_PATH = '/hook/permission';
 /** The largest hook body read: a Write of a large file is in it. */
 export const MAX_BODY = 10 * 1024 * 1024;
-const TOKEN_BYTES = 32;
-const TOKEN = /^[0-9a-f]{64}$/;
+/** The hook program, from the checkout. */
+export const HOOK_PROGRAM = 'bin/skydeck-permission-hook.mjs';
 
-/** Whether `given` is exactly `token`, compared in constant time. */
-export function sameToken(given: string | null, token: string): boolean {
-  if (given === null) return false;
-  const a = Buffer.from(given);
-  const b = Buffer.from(token);
-  return a.length === b.length && timingSafeEqual(a, b);
-}
+/** The hook's command: `node`, the program, and the socket it sends the request to. */
+export const hookCommand = (node: string, appRoot: string, socket: string): string =>
+  shellJoin([node, posix.join(appRoot, HOOK_PROGRAM), socket]);
 
-/**
- * The hook's token in `path` (mode 0600), made from `randomBytes` when the file is missing or does
- * not hold one. A symbolic link or anything but a regular file is refused.
- */
-export function loadHookToken(
-  files: Files,
-  path: string,
-  randomBytes: (count: number) => Uint8Array,
-): string {
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const info = files.lstat(path);
-    if (info !== null && info.kind !== 'file') {
-      throw new Error(`${path} is not a regular file; remove it and start the window again`);
-    }
-    const text = info === null ? null : files.readText(path);
-    if (text !== null && TOKEN.test(text.trim())) {
-      if (info !== null && (info.mode & 0o077) !== 0) files.chmod(path, 0o600);
-      return text.trim();
-    }
-    if (text !== null) files.remove(path);
-    const made = Buffer.from(randomBytes(TOKEN_BYTES)).toString('hex');
-    if (files.createExclusive(path, made, 0o600)) return made;
-  }
-  throw new Error(`${path} could not be made`);
-}
-
-/** The PermissionRequest hook group that calls this server. */
-export const hookGroup = (port: number, token: string): Record<string, unknown> =>
-  permissionHookGroup(`http://127.0.0.1:${port}${HOOK_PATH}`, token);
-
-/** The settings `--settings` names: one http PermissionRequest hook to this server. */
-export const hookSettingsJson = (port: number, token: string): string =>
-  permissionHookSettingsText(hookGroup(port, token));
+/** The settings `--settings` names: one command PermissionRequest hook. */
+export const hookSettingsJson = (command: string): string =>
+  permissionHookSettingsText(permissionHookGroup(command));
 
 /** Replaces `path` with a 0600 file through a rename: a symbolic link there is replaced, never followed. */
 function writePrivate(files: Files, path: string, text: string): void {
@@ -88,8 +53,8 @@ function privateDir(files: Files, dir: string): void {
 }
 
 /** Writes the settings file (mode 0600) unless it holds them already. */
-export function writeHookSettings(files: Files, path: string, port: number, token: string): void {
-  const text = hookSettingsJson(port, token);
+export function writeHookSettings(files: Files, path: string, command: string): void {
+  const text = hookSettingsJson(command);
   const info = files.lstat(path);
   if (info !== null && info.kind !== 'file') {
     throw new Error(`${path} is not a regular file; remove it and start the window again`);
@@ -162,8 +127,6 @@ export function createLaunchSettings(deps: LaunchSettingsDeps): LaunchSettings {
 }
 
 export interface HookRouteDeps {
-  port(): number;
-  token: string;
   prompts: Pick<Prompts, 'receive' | 'cancel'>;
   /** A terminal of the window runs the session now, and a page shows its chat. */
   answerable(session: string): boolean;
@@ -172,7 +135,6 @@ export interface HookRouteDeps {
 
 function answer(
   res: ServerResponse,
-  port: number,
   status: number,
   body: string,
   extra: Record<string, string> = {},
@@ -180,10 +142,8 @@ function answer(
   if (res.headersSent || res.destroyed) return;
   const bytes = Buffer.from(body);
   res.writeHead(status, {
-    ...securityHeaders(port),
     'Content-Type': status === 200 ? 'application/json' : 'text/plain; charset=utf-8',
     'Content-Length': String(bytes.byteLength),
-    'Cache-Control': 'no-store',
     ...extra,
   });
   res.end(bytes);
@@ -192,47 +152,30 @@ function answer(
 function refuse(
   req: IncomingMessage,
   res: ServerResponse,
-  port: number,
   status: number,
   text: string,
   extra: Record<string, string> = {},
 ): void {
-  answer(res, port, status, `${text}\n`, { Connection: 'close', ...extra });
+  answer(res, status, `${text}\n`, { Connection: 'close', ...extra });
   req.resume();
 }
 
-function tokenOf(req: IncomingMessage): string | null {
-  const given = req.headers.authorization;
-  return given?.startsWith('Bearer ') === true ? given.slice('Bearer '.length) : null;
-}
-
 /**
- * `POST /hook/permission` with `Authorization: Bearer <token>`, the Host already checked: another
- * method → 405, an `Origin` (a browser), a query string (a token there would be logged) or a
- * wrong token → 403, a body above MAX_BODY → 413, a body that is not a
- * PermissionRequest of a session → 400. A session no terminal of the window runs, or whose chat no
- * page shows, is answered `{}` at once; any other request is held by `prompts`, and Claude's
- * closing it cancels it.
+ * `POST /hook/permission` on server.sock: another method → 405, a body above MAX_BODY → 413, a
+ * body that is not a PermissionRequest of a session → 400. A session no terminal of the window
+ * runs, or whose chat no page shows, is answered `{}` at once; any other request is held by
+ * `prompts`, and the hook program's closing it cancels it.
  */
 export function hookRoute(
   deps: HookRouteDeps,
 ): (req: IncomingMessage, res: ServerResponse) => void {
   return (req, res) => {
-    const port = deps.port();
     if (req.method !== 'POST') {
-      refuse(req, res, port, 405, 'method not allowed', { Allow: 'POST' });
-      return;
-    }
-    if (
-      req.headers.origin !== undefined ||
-      (req.url ?? '').includes('?') ||
-      !sameToken(tokenOf(req), deps.token)
-    ) {
-      refuse(req, res, port, 403, 'forbidden');
+      refuse(req, res, 405, 'method not allowed', { Allow: 'POST' });
       return;
     }
     if (Number(req.headers['content-length'] ?? 0) > MAX_BODY) {
-      refuse(req, res, port, 413, 'too large');
+      refuse(req, res, 413, 'too large');
       return;
     }
     const chunks: Buffer[] = [];
@@ -243,7 +186,7 @@ export function hookRoute(
       size += chunk.byteLength;
       if (size > MAX_BODY) {
         over = true;
-        refuse(req, res, port, 413, 'too large');
+        refuse(req, res, 413, 'too large');
         return;
       }
       chunks.push(chunk);
@@ -257,17 +200,17 @@ export function hookRoute(
       try {
         body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
       } catch {
-        refuse(req, res, port, 400, 'bad hook request');
+        refuse(req, res, 400, 'bad hook request');
         return;
       }
       const request = parsePermissionRequest(body);
       if (request === null) {
         deps.log('hook: a request that is not a PermissionRequest of a session was refused');
-        refuse(req, res, port, 400, 'bad hook request');
+        refuse(req, res, 400, 'bad hook request');
         return;
       }
       const reply = (decision: HookReply): void => {
-        answer(res, port, 200, JSON.stringify(decision));
+        answer(res, 200, JSON.stringify(decision));
       };
       if (!deps.answerable(request.session)) {
         reply(NO_DECISION);

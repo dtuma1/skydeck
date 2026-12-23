@@ -18,6 +18,7 @@
 import { join } from 'node:path';
 
 import pkg from '../../package.json' with { type: 'json' };
+import { permissionHookGroup } from '../claude/hook-settings.ts';
 import { liveStatusOf } from '../claude/live.ts';
 import { procStartFromStat } from '../claude/procstat.ts';
 import { SkydeckError } from '../platform/errors.ts';
@@ -55,10 +56,8 @@ import { createNotifier } from './notify.ts';
 import { createPageMark } from './page-mark.ts';
 import {
   createLaunchSettings,
-  HOOK_PATH,
-  hookGroup,
+  hookCommand,
   hookRoute,
-  loadHookToken,
   writeHookSettings,
 } from './permission-hook.ts';
 import { createPrompts } from './prompts.ts';
@@ -510,12 +509,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
 
     const serverId = Buffer.from(platform.randomBytes(SERVER_ID_BYTES)).toString('hex');
     let boundPort = 0;
-    let hookToken: string | null = null;
-    try {
-      hookToken = loadHookToken(fs, deck.places.hookToken, platform.randomBytes);
-    } catch (error) {
-      log(`hook: the permission hook's token could not be read (${failureKind(error)})`);
-    }
+    const permissionHook = hookCommand(platform.nodePath, platform.appRoot, files.serverSock);
     let hookReady = false;
     const prompts = createPrompts(
       {
@@ -531,7 +525,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       files: fs,
       file: deck.places.hookSettings,
       dir: deck.places.hookSettingsDir,
-      group: () => (hookReady && hookToken !== null ? hookGroup(boundPort, hookToken) : null),
+      group: () => (hookReady ? permissionHookGroup(permissionHook) : null),
       pending: () => spoolPending(deck),
       log: quietLog,
     });
@@ -1204,17 +1198,6 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
             assets,
             () => boundPort,
             () => deck.config.window.icon,
-            hookToken === null
-              ? {}
-              : {
-                  [HOOK_PATH]: hookRoute({
-                    port: () => boundPort,
-                    token: hookToken,
-                    prompts,
-                    answerable: (session) => runsInWindow(session) && chats.watching(session),
-                    log: quietLog,
-                  }),
-                },
           ),
           upgrade: (req, socket, head) => {
             pages.upgrade(req, socket, head);
@@ -1223,14 +1206,6 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       );
       listeners.push(http);
       boundPort = http.port;
-      if (hookToken !== null) {
-        try {
-          writeHookSettings(fs, deck.places.hookSettings, boundPort, hookToken);
-          hookReady = true;
-        } catch (error) {
-          log(`hook: the permission hook's settings were not written (${failureKind(error)})`);
-        }
-      }
     } catch (error) {
       if (addressInUse(error)) {
         throw new ServeExit(
@@ -1330,6 +1305,11 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
             launchState: () => (stopBegun ? 'stopping' : ready ? null : 'starting'),
             // Issue #235: the copy every session gets, as names and keyed hashes; fixed above.
             envDigest: (key) => digestEnvironment(environment.env, key),
+            permission: hookRoute({
+              prompts,
+              answerable: (session) => runsInWindow(session) && chats.watching(session),
+              log: quietLog,
+            }),
           }),
         },
       );
@@ -1338,6 +1318,12 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       throw error;
     }
     listeners.push(control);
+    try {
+      writeHookSettings(fs, deck.places.hookSettings, permissionHook);
+      hookReady = true;
+    } catch (error) {
+      log(`hook: the permission hook's settings were not written (${failureKind(error)})`);
+    }
     python = await pythonOf(platform);
 
     // The keepers left running (S2 7.3): each found screen is rebuilt; it always settles.
