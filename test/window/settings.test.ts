@@ -123,8 +123,9 @@ interface World {
 function world(
   t: Parameters<typeof testDeck>[0],
   file: string | Record<string, unknown> | null = {},
+  env: Record<string, string> = {},
 ): World {
-  const d = testDeck(t);
+  const d = testDeck(t, { env });
   const path = d.places.configPath;
   mkdirSync(dirname(path), { recursive: true });
   if (file !== null) writeFileSync(path, typeof file === 'string' ? file : JSON.stringify(file));
@@ -929,9 +930,13 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
 
     const file = join(dirname(w.path), 'a-file');
     writeFileSync(file, '');
+    const home = w.d.deck.platform.homeDir;
     const cases: [string, string][] = [
-      ['work', '"window.newDir" must be an absolute path or null'],
-      ['~/work', '"window.newDir" must be an absolute path or null'],
+      [
+        'work',
+        `the directory work is not a full path; type one like ~/work or ${join(home, 'work')}`,
+      ],
+      ['~/work', `the directory ${join(home, 'work')} does not exist`],
       [join(dir, 'gone'), `the directory ${join(dir, 'gone')} does not exist`],
       [file, `the directory ${file} does not exist`],
     ];
@@ -948,6 +953,68 @@ describe('the screen (payload) and what the running server uses (G4)', () => {
     assert.equal(w.settings.reset('window.newDir').ok, true);
     assert.deepEqual(w.json(), { prRefreshMinutes: 7 });
     assert.equal(w.d.deck.config.window.newDir, null);
+  });
+
+  test('window.newDir as typed: ~ and ~/… in the home, a path of the WSL distribution the server runs in, in either slash and any case, and a drive path, are saved as the absolute path they name, without spaces or trailing slashes; another distribution, a Windows path outside WSL and a bare name are refused in words that say what to type, nothing changed', (t) => {
+    const w = world(t, { prRefreshMinutes: 7 }, { WSL_DISTRO_NAME: 'Ubuntu' });
+    const home = w.d.deck.platform.homeDir;
+    const work = join(home, 'projects', 'dx-claude');
+    mkdirSync(work, { recursive: true });
+    const taken: [string, string][] = [
+      ['~', home],
+      ['~/', home],
+      ['  ~/projects/dx-claude/  ', work],
+      [`\\\\wsl.localhost\\Ubuntu${work.replaceAll('/', '\\')}`, work],
+      [`\\\\wsl$\\ubuntu${work.replaceAll('/', '\\')}\\`, work],
+      [`//WSL.localhost/Ubuntu${work}/`, work],
+      [`${work}//`, work],
+    ];
+    for (const [typed, saved] of taken) {
+      const outcome = w.settings.set('window.newDir', typed);
+      assert.equal(outcome.ok, true, typed);
+      assert.deepEqual(w.json(), { prRefreshMinutes: 7, window: { newDir: saved } }, typed);
+      assert.equal(w.d.deck.config.window.newDir, saved, typed);
+      assert.equal(setting(outcome.payload, 'window.newDir').value, saved, typed);
+    }
+    assert.equal(w.settings.set('window.newDir', '   ').ok, true);
+    assert.equal(w.d.deck.config.window.newDir, null);
+    assert.equal(w.settings.set('window.newDir', work).ok, true);
+
+    const refusedCases: [string, string][] = [
+      [
+        '\\\\wsl.localhost\\Debian\\home\\u',
+        'the directory \\\\wsl.localhost\\Debian\\home\\u is in the WSL distribution Debian; skydeck runs in Ubuntu',
+      ],
+      [
+        'dx-claude',
+        `the directory dx-claude is not a full path; type one like ~/dx-claude or ${join(home, 'dx-claude')}`,
+      ],
+      [
+        'projects/dx-claude/',
+        `the directory projects/dx-claude/ is not a full path; type one like ~/projects/dx-claude or ${work}`,
+      ],
+      ['C:\\no-such-folder\\x', 'the directory /mnt/c/no-such-folder/x does not exist'],
+    ];
+    for (const [typed, message] of refusedCases) {
+      const outcome = w.settings.set('window.newDir', typed);
+      assert.deepEqual([outcome.ok, outcome.ok ? null : outcome.error], [false, message], typed);
+      assert.deepEqual(w.json(), { prRefreshMinutes: 7, window: { newDir: work } }, typed);
+      assert.equal(w.d.deck.config.window.newDir, work, typed);
+    }
+
+    const outside = world(t, { prRefreshMinutes: 7 });
+    const outsideCases: [string, string][] = [
+      [
+        '\\\\wsl.localhost\\Ubuntu\\home',
+        'the directory \\\\wsl.localhost\\Ubuntu\\home is in WSL, and skydeck does not run in WSL',
+      ],
+      ['C:\\Users', 'the directory C:\\Users is a Windows path, and skydeck does not run in WSL'],
+    ];
+    for (const [typed, message] of outsideCases) {
+      const outcome = outside.settings.set('window.newDir', typed);
+      assert.deepEqual([outcome.ok, outcome.ok ? null : outcome.error], [false, message], typed);
+      assert.deepEqual(outside.json(), { prRefreshMinutes: 7 }, typed);
+    }
   });
 
   test('window.newMode and window.newModel: null by default, nullable choices of their fixed lists; a value is written to the file and is in the running configuration at once; another is refused, nothing changed; null and Default are none again', (t) => {

@@ -10,8 +10,8 @@
 // a real test server (helpers/shell.ts `launched`) with the sandbox's config.json, never a real
 // home.
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
 import { test } from 'node:test';
 
 import type { Page } from 'playwright';
@@ -1054,7 +1054,7 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
               labelled: true,
               control: 'text',
               value: '',
-              hint: ['An absolute path. Empty: the selected or latest session’s.'],
+              hint: ['~/…, /… or \\\\wsl.localhost\\…. Empty: the selected session’s.'],
               mark: [],
             },
             {
@@ -1236,10 +1236,12 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
   );
 
   await t.test(
-    'New sessions start in: an existing directory is saved on Enter and the new form then starts with it; one that does not exist is refused beside the field, nothing changed; empty is none again',
+    'New sessions start in: an existing directory is saved on Enter, typed as ~/… with spaces and a trailing slash, and the field then shows the path saved; the new form then starts with it; one that does not exist and a bare name are refused beside the field, nothing changed; empty is none again',
     async (t) => {
       const l = await launched(t, chromium);
-      const dir = dirname(l.d.deck.places.configPath);
+      const home = l.d.platform.homeDir;
+      const dir = join(home, 'projects', 'dx-claude');
+      mkdirSync(dir, { recursive: true });
       const windowOf = (): Record<string, unknown> =>
         (configOf(l)['window'] ?? {}) as Record<string, unknown>;
       await l.page.locator('#settings-button').click();
@@ -1252,10 +1254,20 @@ test('the settings screen (F36, S2 12.13)', async (t) => {
       await shortSays(l.page, 'window.newDir', `the directory ${join(dir, 'gone')} does not exist`);
       assert.equal(Object.hasOwn(windowOf(), 'newDir'), false, 'nothing changed');
 
-      await field.fill(dir);
+      await field.fill('dx-claude');
+      await field.press('Enter');
+      await shortSays(
+        l.page,
+        'window.newDir',
+        `the directory dx-claude is not a full path; type one like ~/dx-claude or ${join(home, 'dx-claude')}`,
+      );
+      assert.equal(await field.inputValue(), 'dx-claude', 'a refused text stays as typed');
+
+      await field.fill(` ~/${relative(home, dir)}/ `);
       await field.press('Enter');
       await shortSays(l.page, 'window.newDir', 'Saved.');
       assert.equal(windowOf()['newDir'], dir);
+      assert.equal(await field.inputValue(), dir, 'the field shows the path saved');
 
       await l.page.keyboard.press('Escape');
       await until(

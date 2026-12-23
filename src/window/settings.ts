@@ -27,6 +27,8 @@
  * ONCE) are put into its configuration; a key read at the start never is (the keep-alive holds
  * `config.window` itself), so a change of one shows "applies after the window restarts".
  */
+import { isAbsolute, join } from 'node:path';
+
 import { MODEL_ALIASES, PERMISSION_MODES } from '../claude/new-choices.ts';
 import { DEFAULT_CONFIG, parseConfig, UPDATE_CHECKS, WINDOW_ICONS } from '../platform/config.ts';
 import type { Config } from '../platform/config.ts';
@@ -334,7 +336,7 @@ export const SETTINGS: Readonly<Record<SettingKey, SettingRow>> = {
   'window.newDir': {
     group: 'The window',
     meaning:
-      'The directory the window’s new form always starts with, an absolute path; another can still be picked there. null: the selected session’s, else the most recent one.',
+      'The directory the window’s new form always starts with, an absolute path (typed here also as ~/… or \\\\wsl.localhost\\…); another can be picked there. null: the selected session’s, else the latest.',
     kind: 'change',
     names: null,
     ...TEXT,
@@ -606,6 +608,55 @@ function writeWhole(files: Files, path: string, target: string, text: string, mo
   }
 }
 
+/** A WSL path as Windows names it: `\\wsl.localhost\<distribution>\…` or `\\wsl$\…`, either slash. */
+const WSL_SHARE = /^[\\/]{2}wsl(?:\.localhost|\$)[\\/]([^\\/]+)(.*)$/i;
+/** A Windows drive path: `C:\…`, `C:/…` or `C:`. */
+const DRIVE = /^([a-z]):([\\/].*)?$/i;
+
+/**
+ * S2 12.6: the folder typed for `window.newDir` as the absolute path the file holds; null for an
+ * empty one. Takes `~` and `~/…` (in `homeDir`), a WSL path of the distribution `distro` (the
+ * server's `WSL_DISTRO_NAME`, any case) and, in WSL, a drive path (`/mnt/<drive>`, WSL's default);
+ * trims spaces and trailing slashes. UsageError for another distribution, a Windows path outside
+ * WSL, and a path that is not absolute.
+ */
+export function typedDir(text: string, homeDir: string, distro: string): string | null {
+  const typed = text.trim();
+  if (typed === '') return null;
+  const shown = sanitize(typed);
+  const share = WSL_SHARE.exec(typed);
+  const drive = DRIVE.exec(typed);
+  let path = typed;
+  if (share !== null) {
+    const name = share[1] ?? '';
+    if (distro === '') {
+      throw new UsageError(`the directory ${shown} is in WSL, and skydeck does not run in WSL`);
+    }
+    if (name.toLowerCase() !== distro.toLowerCase()) {
+      throw new UsageError(
+        `the directory ${shown} is in the WSL distribution ${sanitize(name)}; skydeck runs in ${sanitize(distro)}`,
+      );
+    }
+    path = `/${(share[2] ?? '').replaceAll('\\', '/')}`;
+  } else if (drive !== null) {
+    if (distro === '') {
+      throw new UsageError(
+        `the directory ${shown} is a Windows path, and skydeck does not run in WSL`,
+      );
+    }
+    path = `/mnt/${(drive[1] ?? '').toLowerCase()}/${(drive[2] ?? '').replaceAll('\\', '/')}`;
+  } else if (typed === '~' || typed.startsWith('~/')) {
+    path = `${homeDir}/${typed.slice(1)}`;
+  }
+  path = path.replace(/\/{2,}/g, '/').replace(/(.)\/$/, '$1');
+  if (!isAbsolute(path)) {
+    throw new UsageError(
+      `the directory ${shown} is not a full path; type one like ~/${sanitize(path)} or ${sanitize(join(homeDir, path))}`,
+    );
+  }
+  return path;
+}
+
 /**
  * The settings of the running server whose deck is `deps.deck` (one per server: its first write
  * keeps the copy). Every method reads the file again and never throws; `set` and `reset` are whole
@@ -693,10 +744,19 @@ export function createSettings(deps: SettingsDeps): Settings {
   };
 
   /** G3: the one key set (`value`) or removed (undefined) in the file read now. */
-  const change = (name: string, value: unknown): SettingOutcome => {
+  const change = (name: string, given: unknown): SettingOutcome => {
     const named = changeable(name);
     if ('refusal' in named) return refused(named.refusal);
     const { key } = named;
+    let value = given;
+    if (key === 'window.newDir' && typeof given === 'string') {
+      try {
+        value = typedDir(given, deck.platform.homeDir, deck.platform.env['WSL_DISTRO_NAME'] ?? '');
+      } catch (error) {
+        if (!(error instanceof UsageError)) throw error;
+        return refused(error.message);
+      }
+    }
     const look = lookAt(files, path);
     if (look.state === 'refused') {
       return refused(`${look.problem}; mend the file by hand first: nothing was changed`);
