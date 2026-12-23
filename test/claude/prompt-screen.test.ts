@@ -41,6 +41,10 @@ describe(`readPromptScreen on Claude Code ${VERSION}'s screens`, () => {
     assert.deepEqual(await fixture('placeholder'), input(''));
   });
 
+  test('the box of a named session: the name on its top rule', async () => {
+    assert.deepEqual(await fixture('named'), input(''));
+  });
+
   test('a busy session shows the empty box: it takes a prompt', async () => {
     assert.deepEqual(await fixture('busy'), input(''));
   });

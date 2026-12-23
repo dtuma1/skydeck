@@ -29,7 +29,8 @@ export type PromptScreen =
 
 const GLYPHS: Readonly<Record<string, InputBox['mode']>> = { '❯': 'prompt', '!': 'shell' };
 const NBSP = '\u00a0';
-const RULE = /^─{20,}$/;
+/** A full rule; a named session's top rule ends in its name (`──── name ─`). */
+const RULE = /^─{20,}(?: \S(?:.*\S)? ─{1,3})?$/;
 /** The rows under the input box: its footer, at most the shortcuts' panel. */
 const MAX_FOOTER = 9;
 /** The rows of a popup over the box: Claude Code shows a few entries there. */
@@ -115,8 +116,8 @@ function withoutBox(texts: readonly string[]): PromptScreen {
 }
 
 /**
- * Reads the bottom of Claude Code's screen. Its input box is the last pair of full rules (`─`)
- * with a first row of `❯` or `!` and a no-break space; at most a footer follows it, without a
+ * Reads the bottom of Claude Code's screen. Its input box is the last pair of full rules (`─`;
+ * the top one may end in the session's name) with a first row of `❯` or `!` and a no-break space; at most a footer follows it, without a
  * dialog's or a menu's footer or choice (else the box is one a dialog shows), and no choice or
  * footer of a dialog in the rows over it up to a blank row. A row of
  * `  ❯ ` right over the box is a popup's highlighted entry (slash commands, files). Without a box,
