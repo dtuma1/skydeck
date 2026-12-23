@@ -67,6 +67,19 @@ Each unit is one pull request on the fork, stacked in this order, and each ends 
    terminal, not sent). A busy session takes it (Claude queues it). Known limit, accepted by the operator to keep queueing: while Claude is busy, a dialog it opens within about one render frame plus the transport to the server's screen model can receive the paste or the Enter; an idle Claude opens a dialog only when work starts without the user (a background task or subagent, a scheduled prompt), and a send at that moment carries the same limit. The page's box keeps its drafts
    and the pending prompt in memory only; the pending prompt is matched by the chat's order, not
    by a clock.
+   **Mode and model** (added 23-12-2026, on the owner's request that both change the running
+   session): the composer is one box, as agent-sesh-manager's, with the permission mode, the
+   model and Send under the field. The mode is read from Claude Code's footer under the box
+   (`src/claude/live-mode.ts`) on the tick for the terminals whose chat a page watches, and sent
+   in the list's terminals; `act mode` presses Shift+Tab until the footer shows the pick, only
+   into the empty box of an idle Claude, at most 6 presses, a look after each. The model shown is
+   the model of Claude's last message in the chat; `act model` sends `/model <alias>` by `send`'s
+   rules. Rejected: reading the model from the launch flags (wrong after a `/model`, absent for
+   the default) or the screen (its header scrolls away); driving the `/model` menu's `s` (this
+   session only), since its rows differ by provider and a wrong key there saves a default; a mode
+   change with a draft or while Claude works (the cycle can pass through bypassPermissions).
+   Known limit: Claude Code 2.1.357's `/model <alias>` also saves the alias as the user's default
+   for new sessions; the menu says so.
 4. **Answer panel.** A `PermissionRequest` `http` hook on window launches, a token, held requests
    in memory, `prompt` messages to the page and an `answer` act; nothing held outlives the request.
    As built (design-step-2 8.2.10, 11.2, 12.6): each window launch gets one `--settings` that

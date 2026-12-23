@@ -139,7 +139,9 @@ export interface ActionDeps {
   shells?: Pick<Shells, 'open'>;
   /** Fork plan unit 3 (S2 12.6): `act send`, a prompt typed into a session's terminal (send.ts,
    *  one per server). Absent: the kind answers "skydeck cannot do that action". */
-  sends?: Pick<Sends, 'send'>;
+  sends?: Pick<Sends, 'send' | 'mode' | 'model'>;
+  /** S2 12.6: a mode act ended, whatever its outcome: the footer is read again for the lists. */
+  modeChanged?: (term: string) => void;
   /** Fork plan unit 4 (S2 8.2.10): `act answer`, the page's answer to a held prompt (prompts.ts,
    *  one per server). Absent: the kind answers "skydeck cannot do that action". */
   prompts?: Pick<Prompts, 'answer'>;
@@ -601,6 +603,20 @@ export function createActions(deps: ActionDeps): ActionHandler {
       case 'send': {
         if (deps.sends === undefined) return refusal(NOT_AN_ACTION);
         const sent = await deps.sends.send(action.term, action.text);
+        if (sent.ok) return DONE;
+        return sent.kind === 'typed'
+          ? { ...refusal(sent.error), typed: true }
+          : refusal(sent.error);
+      }
+      case 'mode': {
+        if (deps.sends === undefined) return refusal(NOT_AN_ACTION);
+        const set = await deps.sends.mode(action.term, action.mode);
+        deps.modeChanged?.(action.term);
+        return set.ok ? DONE : refusal(set.error);
+      }
+      case 'model': {
+        if (deps.sends === undefined) return refusal(NOT_AN_ACTION);
+        const sent = await deps.sends.model(action.term, action.model);
         if (sent.ok) return DONE;
         return sent.kind === 'typed'
           ? { ...refusal(sent.error), typed: true }

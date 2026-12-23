@@ -1,10 +1,20 @@
 /** @import { ChatMessage } from '../src/claude/chat-types.ts' */
+/** @import { ModelAlias, PermissionMode } from '../src/claude/new-choices.ts' */
 /** @import { Pane } from './pane.js' */
+import { modelName } from './chat-text.js';
+import { MODEL_WORDS } from './new-choices.js';
 
 export const COMPOSER_TEXTS = {
   label: 'Message',
-  placeholder:
-    'Message Claude. Enter sends, Shift+Enter adds a line. It queues while Claude works.',
+  placeholder: 'Message Claude…',
+  hint: 'Enter sends, Shift+Enter adds a line. It queues while Claude works.',
+  send: 'Send (Enter)',
+  modeName: 'Permission mode',
+  noMode: 'Mode',
+  modelName: 'Model',
+  modeNotSet: 'The mode was not set',
+  modelNotSet: 'The model did not change',
+  modelSaved: 'Claude Code also keeps the pick as your default for new sessions.',
   elsewhere: 'This session runs outside the window. Type in its own terminal.',
   notRunning: 'This session is not running. Resume it first.',
   ended: 'This session has ended.',
@@ -16,7 +26,146 @@ export const COMPOSER_TEXTS = {
   sending: 'Sending…',
   notSent: 'The message did not go',
   lost: 'The connection dropped during the send. Check the terminal before you send again.',
+  lostControl: 'The connection dropped during the change. Check the terminal.',
 };
+
+/**
+ * The words of a permission mode on the mode button, as agent-sesh-manager has them; auto and
+ * dontAsk, which it lacks, in the same style.
+ * @type {Readonly<Record<PermissionMode, string>>}
+ */
+export const MODE_LABELS = {
+  manual: 'Ask',
+  acceptEdits: 'Accept edits',
+  plan: 'Plan',
+  auto: 'Auto',
+  dontAsk: 'Deny what would ask',
+  bypassPermissions: 'Approve everything',
+};
+
+/**
+ * The words of a permission mode in the mode menu.
+ * @type {Readonly<Record<PermissionMode, string>>}
+ */
+export const MODE_ROWS = {
+  manual: 'Ask for each tool',
+  acceptEdits: 'Accept edits',
+  plan: 'Plan',
+  auto: 'Auto, with safety checks',
+  dontAsk: 'Deny what would ask',
+  bypassPermissions: 'Approve everything',
+};
+
+/** The aliases the model menu offers, in the new form's order. @type {readonly ModelAlias[]} */
+export const MODEL_CHOICES = ['fable', 'opus', 'sonnet', 'haiku', 'opusplan'];
+
+/**
+ * The words of a picked alias on the model button, until Claude's next message names the model.
+ * @type {Readonly<Record<ModelAlias, string>>}
+ */
+export const MODEL_LABELS = {
+  fable: 'Fable',
+  opus: 'Opus',
+  sonnet: 'Sonnet',
+  haiku: 'Haiku',
+  opusplan: 'Opus plan',
+};
+
+/**
+ * The placeholder of the box of the session titled `title`.
+ * @param {string | null | undefined} title
+ * @returns {string}
+ */
+export function placeholderFor(title) {
+  const name = (title ?? '').trim();
+  return name === '' ? COMPOSER_TEXTS.placeholder : `Message ${name}…`;
+}
+
+/**
+ * @typedef {object} ModeChoice
+ * @property {PermissionMode} mode
+ * @property {string} label
+ * @property {boolean} current
+ */
+
+/**
+ * The mode button's words and the menu's rows of the terminal's `liveMode`: no rows while the
+ * server read none.
+ * @param {{ mode: PermissionMode | null, modes: PermissionMode[] } | undefined} live
+ * @returns {{ value: string, choices: ModeChoice[] }}
+ */
+export function modeChoices(live) {
+  if (live === undefined) {
+    return { value: COMPOSER_TEXTS.noMode, choices: [] };
+  }
+  return {
+    value: live.mode === null ? COMPOSER_TEXTS.noMode : MODE_LABELS[live.mode],
+    choices: live.modes.map((mode) => ({
+      mode,
+      label: MODE_ROWS[mode],
+      current: mode === live.mode,
+    })),
+  };
+}
+
+/**
+ * @typedef {object} Picked
+ * @property {ModelAlias} alias the model the menu sent
+ * @property {{ epoch: number | null, version: number } | null} after the chat at the pick
+ */
+
+/**
+ * @typedef {object} ModelChoice
+ * @property {ModelAlias} alias
+ * @property {string} label
+ * @property {boolean} current
+ */
+
+/**
+ * The model button's words and the menu's rows: the model of Claude's last message, unless the
+ * menu sent another since; then that one, until a message of Claude after the pick names its own.
+ * @param {{ model: string, v: number, epoch: number | null } | null} last Claude's last message
+ *   with a model in the main chat
+ * @param {Picked | null} picked
+ * @returns {{ value: string, choices: ModelChoice[], picked: Picked | null }}
+ */
+export function modelChoices(last, picked) {
+  const replaced =
+    picked !== null &&
+    last !== null &&
+    (picked.after === null || picked.after.epoch !== last.epoch || last.v > picked.after.version);
+  const still = replaced ? null : picked;
+  const shown = last === null ? null : modelName(last.model);
+  const family = still?.alias ?? shown?.split(' ')[0]?.toLowerCase() ?? null;
+  return {
+    value: still !== null ? MODEL_LABELS[still.alias] : (shown ?? COMPOSER_TEXTS.modelName),
+    choices: MODEL_CHOICES.map((alias) => ({
+      alias,
+      label: MODEL_WORDS[alias] ?? alias,
+      current: family === alias,
+    })),
+    picked: still,
+  };
+}
+
+/**
+ * The line over the box after a mode or model act: none for one that went; for a model typed into
+ * the terminal but not sent, the server's words; for an act the lost connection cut, that the
+ * terminal must be looked at; else `prefix` with the server's words.
+ * @param {string} prefix
+ * @param {Pick<import('../src/window/protocol.ts').ResultMessage, 'ok' | 'error' | 'typed'>} result
+ * @param {string} lost the error of an act the lost connection ended
+ * @returns {string | null}
+ */
+export function controlNote(prefix, result, lost) {
+  if (result.ok) {
+    return null;
+  }
+  if (result.error === lost) {
+    return COMPOSER_TEXTS.lostControl;
+  }
+  return sendNote(result, lost)?.replace(`${COMPOSER_TEXTS.notSent}:`, `${prefix}:`) ?? null;
+}
 
 /**
  * How long a sent text that the session never showed busy for stays pending while it is idle (a

@@ -456,11 +456,15 @@ const answerPanel = createAnswerPanel(dom.chat, {
 });
 /**
  * The composer under the chat (web/composer.js): a prompt typed into the session's terminal by
- * `act send`. What is typed stays in the page's memory.
+ * `act send`, and the session's mode and model by `act mode` and `act model`. What is typed stays
+ * in the page's memory.
  */
 const composer = createComposer(dom.chat, {
   send: (term, text) => act({ kind: 'send', term, text }),
+  mode: (term, mode) => act({ kind: 'mode', term, mode }),
+  model: (term, model) => act({ kind: 'model', term, model }),
   position: (session) => chat.position(session),
+  lastModel: (session) => chat.lastModel(session),
   sent: (session, text, at, after) => chat.sent(session, text, at, after),
   lost: ACTION_LOST,
   escape: () => chat.focus(),
@@ -2593,6 +2597,7 @@ function received(message) {
       return;
     case 'chat':
       chat.frame(message);
+      composer.refresh();
       return;
     case 'prompt':
       if (message.prompt === null) {

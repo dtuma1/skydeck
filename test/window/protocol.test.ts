@@ -1662,6 +1662,26 @@ describe("parsePageMessage: the composer's act send (S2 12.6)", () => {
   });
 });
 
+describe("parsePageMessage: the composer's acts mode and model (S2 12.6)", () => {
+  test("each takes a terminal and one value of the new form's lists, nothing else", () => {
+    for (const mode of ['manual', 'acceptEdits', 'plan', 'auto', 'dontAsk', 'bypassPermissions']) {
+      const value = { t: 'act', id: 7, kind: 'mode', term: TERM, mode };
+      assert.deepEqual(parsePageMessage(JSON.stringify(value)), { ok: true, value });
+    }
+    for (const model of ['fable', 'opus', 'sonnet', 'haiku', 'opusplan']) {
+      const value = { t: 'act', id: 7, kind: 'model', term: TERM, model };
+      assert.deepEqual(parsePageMessage(JSON.stringify(value)), { ok: true, value });
+    }
+    refused(page({ t: 'act', id: 7, kind: 'mode', term: TERM, mode: 'default' }));
+    refused(page({ t: 'act', id: 7, kind: 'mode', term: TERM }));
+    refused(page({ t: 'act', id: 7, kind: 'mode', term: 'nope', mode: 'plan' }));
+    refused(page({ t: 'act', id: 7, kind: 'mode', term: TERM, mode: 'plan', text: 'x' }));
+    refused(page({ t: 'act', id: 7, kind: 'model', term: TERM, model: 'claude-opus-5-5' }));
+    refused(page({ t: 'act', id: 7, kind: 'model', term: TERM, model: 'opus; rm' }));
+    refused(page({ t: 'act', id: 7, kind: 'model', model: 'opus' }));
+  });
+});
+
 describe("parsePageMessage: the answer panel's act answer (S2 8.2.10)", () => {
   const base = { t: 'act', id: 7, kind: 'answer', session: S1, prompt: '0123456789abcdef' };
   const decisions = [

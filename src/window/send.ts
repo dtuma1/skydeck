@@ -2,10 +2,13 @@
  * The chat composer's `send` (fork plan unit 3, S2 12.6): a prompt typed into the terminal of a
  * session of the window, only while that terminal shows Claude Code's empty input box, and Enter
  * only once the box shows the text and nothing else changed. The text exists only in memory: it is
- * never stored, logged or echoed.
+ * never stored, logged or echoed. The composer's mode and model controls go the same way: Shift+Tab
+ * until the footer shows the mode, and `/model <alias>` as a prompt.
  */
+import { CYCLE, readLiveMode, SHIFT_TAB } from '../claude/live-mode.ts';
+import type { ModelAlias, PermissionMode } from '../claude/new-choices.ts';
 import { readPromptScreen } from '../claude/prompt-screen.ts';
-import type { InputBox, PromptScreen } from '../claude/prompt-screen.ts';
+import type { InputBox, PromptScreen, ScreenRow } from '../claude/prompt-screen.ts';
 import type { Clock } from '../platform/types.ts';
 import { RESTARTING } from './end-session.ts';
 import type { TerminalHub } from './hub.ts';
@@ -16,6 +19,8 @@ export const PASTE_END = '\x1b[201~';
 export const SHOW_WAIT_MS = 2000;
 /** How often the screen is read while the paste is awaited. */
 export const SHOW_POLL_MS = 50;
+/** The most Shift+Tabs one mode change writes: once round the longest cycle, and out of dontAsk. */
+export const MAX_PRESSES = CYCLE.length + 1;
 
 export type SendRefusal =
   | 'empty'
@@ -49,6 +54,19 @@ export const SEND_REFUSALS: Readonly<Record<SendRefusal, string>> = {
   shell: "the terminal's prompt is in shell mode (!); leave it there first",
   draft: 'the terminal has a draft; send it or clear it there',
   closed: 'the terminal does not take input now',
+};
+
+export type ModeRefusal = SendRefusal | 'busy' | 'no-mode' | 'not-in-cycle' | 'stuck' | 'moved';
+
+export type ModeOutcome = { ok: true } | { ok: false; kind: ModeRefusal; error: string };
+
+const MODE_REFUSALS: Readonly<Record<ModeRefusal, string>> = {
+  ...SEND_REFUSALS,
+  busy: 'Claude is working; change the mode once it is idle',
+  'no-mode': "the terminal does not show Claude's permission mode; look at it first",
+  'not-in-cycle': 'Shift+Tab does not reach that mode in this session; the mode is as it was',
+  stuck: 'the mode did not change in time; look at the terminal',
+  moved: 'the terminal changed while the mode was set; look at the terminal',
 };
 
 /** Why a typed text was not sent: what the last look found. */
@@ -87,6 +105,12 @@ export interface SendsDeps {
 
 export interface Sends {
   send(term: string, text: string): Promise<SendOutcome>;
+  /** Shift+Tab until the footer shows `mode`, only into an empty box of an idle Claude. */
+  mode(term: string, mode: PermissionMode): Promise<ModeOutcome>;
+  /** `/model <alias>` as a prompt, by `send`'s rules. */
+  model(term: string, alias: ModelAlias): Promise<SendOutcome>;
+  /** The mode the terminal's footer shows now; null: no input box, or a footer without one. */
+  liveMode(term: string): Promise<PermissionMode | null>;
 }
 
 /** Who holds the terminal: its session and its program. */
@@ -95,7 +119,9 @@ interface Owner {
   pid: number | null;
 }
 
-type Look = { refusal: SendRefusal } | { owner: Owner; screen: PromptScreen };
+type Look =
+  | { refusal: SendRefusal }
+  | { owner: Owner; screen: PromptScreen; rows: ScreenRow[]; idle: boolean };
 
 function refused(kind: SendRefusal): SendOutcome {
   return { ok: false, kind, error: SEND_REFUSALS[kind] };
@@ -147,6 +173,23 @@ function stopOf(screen: PromptScreen): Stop {
   return screen.kind === 'unknown' ? 'screen' : 'unseen';
 }
 
+/** Why a mode change stops after a Shift+Tab whose screen refuses the next one. */
+function stepRefusal(kind: ModeRefusal): ModeRefusal {
+  return kind === 'no-mode' || kind === 'busy' ? 'moved' : kind;
+}
+
+/** Why a mode change stops after a Shift+Tab that left `was`; null: it goes on. */
+function stepStop(
+  next: { owner: Owner; mode: PermissionMode },
+  owner: Owner,
+  was: PermissionMode,
+  start: PermissionMode,
+): ModeRefusal | null {
+  if (next.owner.sessionId !== owner.sessionId || next.owner.pid !== owner.pid) return 'moved';
+  if (next.mode === was) return 'stuck';
+  return next.mode === start ? 'not-in-cycle' : null;
+}
+
 /**
  * Sends to one terminal run in order, so that two prompts never interleave their bytes.
  * @param deps the registry, the clock and the live status
@@ -168,7 +211,12 @@ export function createSends(deps: SendsDeps): Sends {
     if (live.status === 'waiting') return { refusal: 'waiting' };
     const rows = await deps.hub.screenRows(term);
     if (rows === null) return { refusal: 'unknown' };
-    return { owner: { sessionId, pid: info.program?.pid ?? null }, screen: readPromptScreen(rows) };
+    return {
+      owner: { sessionId, pid: info.program?.pid ?? null },
+      screen: readPromptScreen(rows),
+      rows,
+      idle: live.status === 'idle',
+    };
   }
 
   function before(seen: Look): SendRefusal | Owner {
@@ -226,17 +274,77 @@ export function createSends(deps: SendsDeps): Sends {
     return { ok: true };
   }
 
+  const modeRefused = (kind: ModeRefusal): ModeOutcome => ({
+    ok: false,
+    kind,
+    error: MODE_REFUSALS[kind],
+  });
+
+  /** The owner and the mode when Shift+Tab may go now: an empty box of an idle Claude. */
+  function modeReady(seen: Look): ModeRefusal | { owner: Owner; mode: PermissionMode } {
+    if ('refusal' in seen) return seen.refusal;
+    const owner = before(seen);
+    if (typeof owner === 'string') return owner;
+    if (!seen.idle) return 'busy';
+    const mode = readLiveMode(seen.rows);
+    return mode === null ? 'no-mode' : { owner, mode };
+  }
+
+  /** Reads the footer until it no longer shows `from`, or the wait is over. */
+  async function left(term: string, from: PermissionMode): Promise<void> {
+    for (let waited = 0; waited < SHOW_WAIT_MS; waited += SHOW_POLL_MS) {
+      if (readLiveMode((await deps.hub.screenRows(term)) ?? []) !== from) return;
+      await wait(SHOW_POLL_MS);
+    }
+  }
+
+  async function switchMode(term: string, target: PermissionMode): Promise<ModeOutcome> {
+    const first = modeReady(await look(term));
+    if (typeof first === 'string') return modeRefused(first);
+    const { owner } = first;
+    let mode = first.mode;
+    for (let press = 0; press < MAX_PRESSES && mode !== target; press++) {
+      if (deps.hub.input(term, encoder.encode(SHIFT_TAB)) !== 'ok') return modeRefused('closed');
+      await left(term, mode);
+      const next = modeReady(await look(term));
+      const kind =
+        typeof next === 'string' ? stepRefusal(next) : stepStop(next, owner, mode, first.mode);
+      if (kind !== null) {
+        deps.log(`mode ${term}: stopped (${kind})`);
+        return modeRefused(kind);
+      }
+      if (typeof next !== 'string') mode = next.mode;
+    }
+    return mode === target ? { ok: true } : modeRefused('not-in-cycle');
+  }
+
+  /** Runs `job` after every earlier one of the terminal, so that two never interleave bytes. */
+  function queued<T>(term: string, job: () => Promise<T>): Promise<T> {
+    const run = (tails.get(term) ?? Promise.resolve()).then(job);
+    const tail = run.catch(() => {});
+    tails.set(term, tail);
+    void tail.then(() => {
+      if (tails.get(term) === tail) tails.delete(term);
+    });
+    return run;
+  }
+
   return {
     send(term, text) {
       const clean = cleanPrompt(text);
       if (clean === '') return Promise.resolve(refused('empty'));
-      const run = (tails.get(term) ?? Promise.resolve()).then(() => deliver(term, clean));
-      const tail = run.catch(() => {});
-      tails.set(term, tail);
-      void tail.then(() => {
-        if (tails.get(term) === tail) tails.delete(term);
-      });
-      return run;
+      return queued(term, () => deliver(term, clean));
+    },
+    mode(term, mode) {
+      return queued(term, () => switchMode(term, mode));
+    },
+    model(term, alias) {
+      return queued(term, () => deliver(term, `/model ${alias}`));
+    },
+    async liveMode(term) {
+      const rows = await deps.hub.screenRows(term);
+      if (rows === null || readPromptScreen(rows).kind !== 'input') return null;
+      return readLiveMode(rows);
     },
   };
 }

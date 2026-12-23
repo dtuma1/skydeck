@@ -147,6 +147,8 @@ function harness(
     doneUnread?: ActionDeps['doneUnread'];
     /** Fork plan unit 3's `sends` dep; absent: the kind `send` has none. */
     sends?: ActionDeps['sends'];
+    /** S2 12.6's `modeChanged` dep. */
+    modeChanged?: ActionDeps['modeChanged'];
   } = {},
 ): Harness {
   const events: Events = [];
@@ -187,6 +189,7 @@ function harness(
     ...(options.mark === undefined ? {} : { mark: options.mark }),
     ...(options.doneUnread === undefined ? {} : { doneUnread: options.doneUnread }),
     ...(options.sends === undefined ? {} : { sends: options.sends }),
+    ...(options.modeChanged === undefined ? {} : { modeChanged: options.modeChanged }),
   });
   return {
     d,
@@ -2777,6 +2780,8 @@ describe('issue #234: the acts that start programs look at the startup files fir
           if (text === 'gap') return { ok: false, kind: 'typed', error: 'typed, not sent' };
           return { ok: true };
         },
+        mode: () => Promise.resolve({ ok: true }),
+        model: () => Promise.resolve({ ok: true }),
       },
     });
     const send = (id: number, text: string): ActMessage => ({
@@ -2802,6 +2807,58 @@ describe('issue #234: the acts that start programs look at the startup files fir
     assert.deepEqual(
       await h.act(send(43, 'x'.repeat(64 * 1024 + 1))),
       refused(43, 'skydeck cannot do that action'),
+    );
+  });
+
+  test('mode and model hand the value to sends, answer ok or the refusal, and the mode act reads the footer again', async (t) => {
+    const d = testDeck(t);
+    const given: string[] = [];
+    const reread: string[] = [];
+    const h = harness(d, {
+      sends: {
+        send: () => Promise.resolve({ ok: true }),
+        async mode(term, mode) {
+          given.push(`${term} mode ${mode}`);
+          return mode === 'plan'
+            ? { ok: true }
+            : { ok: false, kind: 'busy', error: 'Claude is working' };
+        },
+        async model(term, alias) {
+          given.push(`${term} model ${alias}`);
+          if (alias === 'haiku') return { ok: false, kind: 'typed', error: 'typed, not sent' };
+          return alias === 'opus' ? { ok: true } : { ok: false, kind: 'draft', error: 'a draft' };
+        },
+      },
+      modeChanged: (term) => reread.push(term),
+    });
+    const term = '0123456789ab';
+    const mode = (id: number, value: string): ActMessage =>
+      ({ t: 'act', id, kind: 'mode', term, mode: value }) as ActMessage;
+    const model = (id: number, value: string): ActMessage =>
+      ({ t: 'act', id, kind: 'model', term, model: value }) as ActMessage;
+    assert.deepEqual(await h.act(mode(50, 'plan')), ok(50));
+    assert.deepEqual(await h.act(mode(51, 'auto')), refused(51, 'Claude is working'));
+    assert.deepEqual(await h.act(model(52, 'opus')), ok(52));
+    assert.deepEqual(await h.act(model(53, 'sonnet')), refused(53, 'a draft'));
+    assert.deepEqual(await h.act(model(54, 'haiku')), {
+      ...refused(54, 'typed, not sent'),
+      typed: true,
+    });
+    assert.deepEqual(given, [
+      `${term} mode plan`,
+      `${term} mode auto`,
+      `${term} model opus`,
+      `${term} model sonnet`,
+      `${term} model haiku`,
+    ]);
+    assert.deepEqual(reread, [term, term]);
+    assert.deepEqual(
+      await harness(d).act(mode(55, 'plan')),
+      refused(55, 'skydeck cannot do that action'),
+    );
+    assert.deepEqual(
+      await harness(d).act(model(56, 'opus')),
+      refused(56, 'skydeck cannot do that action'),
     );
   });
 

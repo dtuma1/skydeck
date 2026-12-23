@@ -67,3 +67,43 @@ test('the composer types into a real terminal of a real server, and the chat sho
   await until(async () => (await page.locator('#chat .chat-pending').count()) === 0, 'it left');
   assert.equal(await page.locator('#chat .chat-rows .chat-bubble-user').count(), 1);
 });
+
+test("the composer's mode presses Shift+Tab in a real terminal until the footer shows it, and its model sends /model", async (t) => {
+  const chromium = await browser(t);
+  const page = await newPage(t, chromium);
+  await page.addInitScript(RECORDER);
+  const started = await startTestServer(t);
+  const { d } = started;
+  d.resumable(S1);
+  const { token } = await controlClient(d.platform.net, d.files.serverSock).token(30);
+  await page.goto(pageUrl(started.server.port, token));
+  await connection(page, 'open');
+  await resumeHere(page, S1);
+
+  const term = started.server.hub.list().find((info) => info.expectedSessionId === S1)?.id;
+  assert.ok(term !== undefined, 'its terminal');
+  started.server.hub.input(term, new TextEncoder().encode('/box\r'));
+  await until(async () => {
+    const seen = readPromptScreen((await started.server.hub.screenRows?.(term)) ?? []);
+    return seen.kind === 'input' && seen.box.empty;
+  }, "the stand-in draws Claude Code's empty box");
+
+  await page.locator('#cards .header-chat').click();
+  const mode = page.locator('#chat .composer-mode');
+  await until(async () => (await mode.textContent()) === 'Ask', 'the footer is read: manual');
+
+  const record = d.platform.env['STANDIN_RECORD'] as string;
+  const before = inputOf(record, S1);
+  await mode.click();
+  await page.locator('#chat .composer-row', { hasText: 'Plan' }).click();
+  await until(async () => (await mode.textContent()) === 'Plan', 'the footer says plan');
+  assert.equal(inputOf(record, S1).slice(before.length), '1b5b5a1b5b5a');
+  assert.equal(await page.locator('#chat .composer-note').isVisible(), false);
+
+  const model = page.locator('#chat .composer-model');
+  await model.click();
+  await page.locator('#chat .composer-row', { hasText: /^Haiku$/ }).click();
+  const expected = `1b5b3230307e${hexOf('/model haiku')}1b5b3230317e0d`;
+  await until(() => inputOf(record, S1).slice(before.length).endsWith(expected), 'the bytes');
+  await until(async () => (await model.textContent()) === 'Haiku', 'the pick shows');
+});
