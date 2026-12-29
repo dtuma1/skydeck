@@ -447,10 +447,11 @@ const chat = createChat(dom.chat, {
   openLink: (url) => viewDeps.openLink(url),
 });
 /**
- * The answer panel above the composer (web/answer.js): a held permission request or question of
- * the session, answered by `act answer`.
+ * The answer panel (web/answer.js): a held permission request or question of the session,
+ * answered by `act answer`, above the composer or over the terminal.
  */
-const answerPanel = createAnswerPanel(dom.chat, {
+const answerPlaces = { chat: dom.chat, terminal: dom.terminal, cover: byId('answer-cover') };
+const answerPanel = createAnswerPanel(answerPlaces, {
   answer: (session, prompt, decision) => act({ kind: 'answer', session, prompt, decision }),
   lost: ACTION_LOST,
 });
@@ -3011,8 +3012,7 @@ function render() {
   const shellState = headerShell(pane);
   const chatId = chatSessionOf(pane);
   const chatView = chatId === null ? null : state.chosen.includes(chatId) ? 'chat' : 'terminal';
-  const prompt =
-    chatView === 'chat' && chatId !== null ? (state.prompts.get(chatId) ?? null) : null;
+  const prompt = chatId === null ? null : (state.prompts.get(chatId) ?? null);
   const key = JSON.stringify(
     pane.kind === 'new'
       ? ['new']
@@ -3044,7 +3044,7 @@ function render() {
   }
   markFocusZone();
   chat.show(chatView === 'chat' ? chatId : null, chatView === 'chat' && isBusy(paneRow));
-  answerPanel.show(chatView === 'chat' ? chatId : null, prompt);
+  answerPanel.show(chatId, prompt, chatView === 'chat' ? 'chat' : 'terminal');
   composer.show(
     chatView === 'chat' ? chatId : null,
     pane,
@@ -3107,7 +3107,8 @@ function render() {
     pane.term.id !== before &&
     state.zone === 'terminal' &&
     !isTextField(document.activeElement) &&
-    (ownAction || !textSelected())
+    (ownAction || !textSelected()) &&
+    !answerPanel.focusOverTerminal()
   ) {
     terminalView.focus();
   }
@@ -3240,6 +3241,9 @@ function giveKeyboard() {
       return;
     }
   } else if (state.pane.kind === 'terminal') {
+    if (sideView() === terminalView && answerPanel.focusOverTerminal()) {
+      return;
+    }
     sideView().focus(); // issue #199: the session's terminal, or its shell when it had it last
     if (dom.rightZone.contains(document.activeElement)) {
       return;

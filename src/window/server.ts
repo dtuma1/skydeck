@@ -62,7 +62,8 @@ import {
   hookRoute,
   writeHookSettings,
 } from './permission-hook.ts';
-import { createPrompts } from './prompts.ts';
+import { answerableIn, createPrompts } from './prompts.ts';
+import type { SessionLook } from './prompts.ts';
 import { createPages } from './pages.ts';
 import type { PageState, Pages } from './pages.ts';
 import { formatPidLine, parsePidLine } from './pidline.ts';
@@ -1107,9 +1108,6 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       files: fs,
       store: deck.store,
       log: quietLog,
-      unwatched: (session) => {
-        prompts.unwatched(session);
-      },
     });
     const pages = createPages({
       platform,
@@ -1151,12 +1149,17 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
             (term.sessionId ?? term.expectedSessionId) === session &&
             (term.state === 'running' || term.state === 'reconnecting'),
         );
+    const placeOf = (session: string): Omit<SessionLook, 'status'> => ({
+      running: runsInWindow(session),
+      open: pages.count() > 0,
+      selected: pages.selects(session),
+    });
     const lookAtPrompts = (): void => {
       prompts.look((session) => ({
         status:
           liveStatusOf(deck.platform.files, deck.platform.proc, deck.places.claudeHome, session)
             ?.status ?? null,
-        running: runsInWindow(session),
+        ...placeOf(session),
       }));
     };
     created.onChange(() => {
@@ -1343,7 +1346,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
             envDigest: (key) => digestEnvironment(environment.env, key),
             permission: hookRoute({
               prompts,
-              answerable: (session) => runsInWindow(session) && chats.watching(session),
+              answerable: (session, agent) => answerableIn(placeOf(session), agent),
               log: quietLog,
             }),
           }),

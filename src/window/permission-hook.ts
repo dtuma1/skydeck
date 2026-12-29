@@ -128,8 +128,8 @@ export function createLaunchSettings(deps: LaunchSettingsDeps): LaunchSettings {
 
 export interface HookRouteDeps {
   prompts: Pick<Prompts, 'receive' | 'cancel'>;
-  /** A terminal of the window runs the session now, and a page shows its chat. */
-  answerable(session: string): boolean;
+  /** A terminal of the window runs the session now, and a page can answer its `agent` (null: main). */
+  answerable(session: string, agent: string | null): boolean;
   log(line: string): void;
 }
 
@@ -163,7 +163,7 @@ function refuse(
 /**
  * `POST /hook/permission` on server.sock: another method → 405, a body above MAX_BODY → 413, a
  * body that is not a PermissionRequest of a session → 400. A session no terminal of the window
- * runs, or whose chat no page shows, is answered `{}` at once; any other request is held by
+ * runs, or that no page can answer, is answered `{}` at once; any other request is held by
  * `prompts`, and the hook program's closing it cancels it.
  */
 export function hookRoute(
@@ -212,7 +212,7 @@ export function hookRoute(
       const reply = (decision: HookReply): void => {
         answer(res, 200, JSON.stringify(decision));
       };
-      if (!deps.answerable(request.session)) {
+      if (!deps.answerable(request.session, request.agent)) {
         reply(NO_DECISION);
         return;
       }

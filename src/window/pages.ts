@@ -140,6 +140,8 @@ export interface Pages {
   /** Host and Origin checks (403), then the WebSocket and the handshake. */
   upgrade(req: IncomingMessage, socket: Duplex, head: Buffer): void;
   count(): number;
+  /** Whether an open page has the session selected. */
+  selects(session: string): boolean;
   /** The page that had focus last (S2 8.2.6 first size, S2 13 later). */
   lastFocused(): PageState | null;
   /** Sends `list` to every page whose list differs from the last one it got, at most once a second each. */
@@ -984,6 +986,7 @@ export function createPages(deps: PagesDeps): Pages {
       }
     },
     count: () => open.size,
+    selects: (session) => [...open].some((conn) => conn.view.selected === session),
     lastFocused() {
       let last: Connection | null = null;
       for (const conn of open) {

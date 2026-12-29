@@ -11,6 +11,7 @@ import {
   answersOf,
   emptyDraft,
   moreLine,
+  permissionOptions,
   pick,
   shownPrompt,
   titleOf,
@@ -57,6 +58,15 @@ describe('the panel’s words', () => {
       moreLine(12) ?? '',
       /^… 12 more characters, not shown\. Answer it in the terminal/,
     );
+  });
+
+  test('permissionOptions: Yes, one more for the offered rules, none when it may not allow', () => {
+    assert.deepEqual(permissionOptions(BASH), [{ kind: 'allow', text: 'Yes' }]);
+    assert.deepEqual(permissionOptions({ ...BASH, always: ['allow a', 'add b'] })[1], {
+      kind: 'allow-always',
+      text: 'Yes, and allow a; add b',
+    });
+    assert.deepEqual(permissionOptions({ ...BASH, allow: false }), []);
   });
 
   test('answerNote: none when taken, the lost line, else the server’s words', () => {

@@ -2557,8 +2557,11 @@ the program and the socket.
 **The route** (`src/window/permission-hook.ts`) is on `server.sock`, which only the user's own
 processes reach (8.3), so it needs no token. It checks the method, then reads the body, at most
 10 MiB (not the 64 KiB of the other routes of `server.sock`). A request is held only while it can be answered here: a
-request of a session no running terminal of the window shows, or whose main chat no page watches
-(8.2.9), is answered `{}` at once, and Claude Code then shows its own dialog as without the hook. ExitPlanMode is answered `{}` too, and so is a question the
+request of a session no running terminal of the window shows is answered `{}` at once, and Claude
+Code then shows its own dialog as without the hook. So is a request of the main agent while no page
+is open, and one of a subagent while no page has its session selected (`view.selected`, 8.2.3): the
+main agent's dialog shows in the terminal too, so its request can wait for the user to come to the
+session; a subagent's shows nowhere until the hook returns. ExitPlanMode is answered `{}` too, and so is a question the
 panel cannot show and answer in full: a malformed question or option (refused, never dropped), a label twice, more than 4 questions or 4 options (Claude Code's own bounds), a label that is not well formed or longer than 4096 UTF-8 bytes, the limits of the `answer` act (8.2.3), or a question, header, label or description with a character that can hide or reorder text (a control character but LF and tab, a format character) (`src/claude/permission-request.ts` parses the body and makes every reply). Every other request is held in memory (`src/window/prompts.ts`) under a random
 id of 8 bytes, and its session's `prompt` (8.2.3) goes to every page. A session shows its oldest
 held request.
@@ -2595,7 +2598,7 @@ Claude Code closed the connection, for one of these reasons, each one log line
 | `answered` | the page's `answer` was sent to Claude Code. |
 | `newer` | a new request of the same session and agent came. |
 | `terminal` | no running terminal of the window shows the session any more. |
-| `unwatched` | the last page that watched the session's main chat stopped (the chat hidden or switched, the page closed). |
+| `unwatched` | a request of the main agent: no page is open any more. A request of a subagent: no page has its session selected any more. |
 | `to-terminal` | the user chose Answer in the terminal. |
 | `not-waiting` | a request of the main agent while the session's live status is not `waiting` for 3 seconds after it was, or for 10 seconds if it never was: the user answered in the terminal. A subagent's request is not released so: its session's file says busy while it waits. |
 | `expired` | 630 seconds after it came, 30 more than Claude Code waits. |
@@ -4856,29 +4859,35 @@ nothing; `ls` is unchanged.
   keeps the keyboard on its opener. Before the first
   `chat` it says `Loading the chat…`, an empty chat `No messages yet.`. Colours are the page's
   variables only.
-- **The answer panel** (the fork, unit 4), between the chat and the composer, shown while the
-  session asks something through the hook (8.2.10) and its chat shows. Its title is
+- **The answer panel** (the fork, unit 4), shown while the session asks something through the hook
+  (8.2.10): in the chat view between the chat and the composer, in the terminal view over the lower
+  part of the terminal (`#answer-cover`, at least 340 px high and as wide as the terminal, so that
+  it hides Claude Code's own dialog). It takes no room of the terminal, whose size stays, and it is
+  not laid out while a shell's panel fills the area. A prompt that came while another session
+  showed is there when its session is selected. Its title is
   `Allow <tool>?` for a permission, with the command, file or address the tool acts on in a code
   block, the rest of the input under it (`… <n> more characters, not shown` when cut), the tool's
   description, every other field of a Bash input as a labelled line, `Runs outside the sandbox`
   in red for one with `dangerouslyDisableSandbox`, and, for a subagent, `asked by <agent type>`;
-  its buttons are Allow, Allow always (only when every rule Claude offers is described exactly,
-  which a line under the buttons says in words) and Deny. When anything was cut the line says
-  `… <n> more characters, not shown. Answer it in the terminal to see it all.` and the buttons are
-  Deny and Answer in the terminal. For an
+  its answers are numbered options, as agent-sesh-manager's: `1. Yes`, and `2. Yes, and <every rule
+  Claude offers, in words>` (only when every rule is described exactly). Nothing is picked at
+  first. Its buttons are Answer in the terminal, No, and Yes, which sends the picked option. When
+  anything was cut the line says `… <n> more characters, not shown. Answer it in the terminal to
+  see it all.`, and there are no options and no Yes. For an
   AskUserQuestion each question shows as a group of radio buttons (one choice) or check boxes
-  (several), with `Your own answer` and `Note to Claude (optional)` fields, and the buttons Submit
-  and Deny. The page sends one `answer` act (8.2.3), shows `Sending…` and then `Answered. Claude
+  (several), numbered too, with `Your own answer` and `Note to Claude (optional)` fields, and the
+  buttons Answer in the terminal, Cancel and Submit. Keys, while the panel has the keyboard: 1 to 9
+  pick an option (of the question that has the keyboard, else the first), Enter sends what is
+  picked, Esc answers no and stops Claude; a held key does nothing. The page sends one `answer` act (8.2.3), shows `Sending…` and then `Answered. Claude
   goes on.`, or `The answer did not go: <the server's words>.`, or `The connection dropped during
   the answer. Look at the terminal.`. What is picked or typed is kept in memory per prompt while
-  the page is open, never in `localStorage`. When a new prompt comes while the chat has the
-  keyboard (the composer too), the keyboard goes to the panel itself, never to a button, so a key
-  already held answers nothing; Allow, Allow always and Submit stay off for 500 ms after each new
+  the page is open, never in `localStorage`. When a new prompt comes while the chat (the
+  composer too) or the session's terminal has the keyboard, the keyboard goes to the panel itself, never to a button, so a key
+  already held answers nothing; Yes, Submit and the panel's keys stay off for 500 ms after each new
   prompt, also against a click meant for the one it replaced. While the panel has the keyboard
   the page's keys leave it alone. For the
   main agent Claude Code's own dialog stays in the terminal; an answer there releases the panel
-  (8.2.10). The panel shows only while the chat watches the session: hiding the chat leaves the
-  request to the terminal.
+  (8.2.10). Answer in the terminal takes the panel away and leaves the request to that dialog.
 - **The composer** (the fork, unit 3), under the chat in `#chat`, shown only while the chat shows:
   one rounded box, as agent-sesh-manager's: on top the text field that types a prompt into the
   session's terminal with `act send` (8.2.3), and under it, at the right, the permission mode, the

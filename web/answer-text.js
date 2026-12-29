@@ -9,9 +9,10 @@ export const ANSWER_MAX_CHARS = 2730;
 export const ANSWER_TEXTS = {
   label: 'Claude asks',
   asks: 'Claude asks',
-  allow: 'Allow',
-  always: 'Allow always',
-  deny: 'Deny',
+  yes: 'Yes',
+  no: 'No',
+  cancel: 'Cancel',
+  noTitle: 'Answer no and stop Claude',
   terminal: 'Answer in the terminal',
   unsandboxed: 'Runs outside the sandbox',
   hidden:
@@ -90,6 +91,23 @@ export function shownPrompt(prompt) {
  */
 export function titleOf(prompt) {
   return prompt.kind === 'permission' ? `Allow ${prompt.tool}?` : ANSWER_TEXTS.asks;
+}
+
+/**
+ * The numbered options of a permission request: none when the panel may not allow it.
+ * @param {Extract<PromptPayload, { kind: 'permission' }>} prompt
+ * @returns {{ kind: 'allow' | 'allow-always', text: string }[]}
+ */
+export function permissionOptions(prompt) {
+  if (!prompt.allow) {
+    return [];
+  }
+  /** @type {{ kind: 'allow' | 'allow-always', text: string }[]} */
+  const options = [{ kind: 'allow', text: ANSWER_TEXTS.yes }];
+  if (prompt.always.length > 0) {
+    options.push({ kind: 'allow-always', text: `Yes, and ${prompt.always.join('; ')}` });
+  }
+  return options;
 }
 
 /**

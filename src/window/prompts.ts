@@ -1,7 +1,7 @@
 /**
  * The held permission requests of the window's sessions (fork plan unit 4, S2 8.2.10). Claude Code
  * asks the server through the `http` PermissionRequest hook of a window launch; the request is held
- * open until the user answers it in the chat, or released with `{}`, which leaves the dialog to
+ * open until the user answers it in the window, or released with `{}`, which leaves the dialog to
  * Claude Code's own terminal. Nothing of a request is stored or logged: its text lives here only,
  * for as long as the request is held.
  */
@@ -46,6 +46,16 @@ export const ANSWER_REFUSALS = {
   shape: 'the answer does not fit the questions; look at them again',
 } as const;
 
+/**
+ * Whether a page can answer the request: a main agent's while any page is open, since its dialog
+ * shows in the terminal too; a subagent's only while a page has its session selected, since its
+ * dialog shows nowhere else until the request is released.
+ */
+export const answerableIn = (
+  look: Pick<SessionLook, 'running' | 'open' | 'selected'>,
+  agent: string | null,
+): boolean => look.running && (agent === null ? look.open : look.selected);
+
 export type AnswerOutcome = { ok: true } | { ok: false; error: string };
 
 export interface PromptsDeps {
@@ -61,6 +71,10 @@ export interface SessionLook {
   status: string | null;
   /** A terminal of the window runs the session. */
   running: boolean;
+  /** A page of the window is open. */
+  open: boolean;
+  /** An open page has the session selected. */
+  selected: boolean;
 }
 
 export interface Prompts {
@@ -69,10 +83,8 @@ export interface Prompts {
   /** Claude closed the request's connection. */
   cancel(id: string): void;
   answer(session: string, id: string, decision: AnswerDecision): AnswerOutcome;
-  /** Releases what was answered in the terminal or no longer has its terminal. */
+  /** Releases what was answered in the terminal, or has no terminal or page any more. */
   look(of: (session: string) => SessionLook): void;
-  /** Releases the session's requests: no page shows its chat any more. */
-  unwatched(session: string): void;
   /** The oldest prompt the session holds, or null. */
   current(session: string): PromptPayload | null;
   /** The sessions that hold a prompt. */
@@ -194,6 +206,10 @@ export function createPrompts(deps: PromptsDeps, newId: () => string): Prompts {
           release(one.id, 'terminal');
           continue;
         }
+        if (!answerableIn(seen, one.request.agent)) {
+          release(one.id, 'unwatched');
+          continue;
+        }
         if (one.request.agent !== null) continue;
         if (seen.status === 'waiting') {
           one.waitingNs = nowNs;
@@ -202,11 +218,6 @@ export function createPrompts(deps: PromptsDeps, newId: () => string): Prompts {
         const since = one.waitingNs ?? one.openedNs;
         const wait = one.waitingNs === null ? UNSEEN_MS : GRACE_MS;
         if (nowNs - since > BigInt(wait) * 1_000_000n) release(one.id, 'not-waiting');
-      }
-    },
-    unwatched(session) {
-      for (const one of [...held.values()]) {
-        if (one.request.session === session) release(one.id, 'unwatched');
       }
     },
     current(session) {

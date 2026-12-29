@@ -125,7 +125,17 @@ async function showChat(l: World, id: string): Promise<void> {
   );
 }
 
-const panel = (l: World) => l.page.locator('#chat .answer');
+async function showTerminal(l: World, id: string): Promise<void> {
+  await clickRow(l.page, id);
+  await l.page.waitForFunction(
+    (term) => document.getElementById('right-zone')?.dataset['paneTerm'] === term,
+    id === S1 ? TERM_A : TERM_B,
+  );
+}
+
+const panel = (l: World) => l.page.locator('#right-zone .answer');
+const yes = (l: World) => panel(l).getByRole('button', { name: 'Yes', exact: true });
+const option = (l: World, name: RegExp) => panel(l).getByRole('radio', { name });
 const answers = (l: World): Row[] => l.w.acts().filter((act) => act['kind'] === 'answer');
 const nthAnswer = (l: World, n: number): Promise<Row> =>
   until(async () => answers(l)[n - 1] ?? null, `answer act ${n}`);
@@ -134,7 +144,7 @@ test('the answer panel above the composer', async (t) => {
   const chromium = await browser(t);
 
   await t.test(
-    'a permission request: the tool, the command, Allow, Allow always and Deny',
+    'a permission request: the tool, the command, the numbered options, No and Yes',
     async (t) => {
       const l = await world(t, chromium);
       await showChat(l, S1);
@@ -150,11 +160,14 @@ test('the answer panel above the composer', async (t) => {
       assert.equal(await panel(l).locator('.answer-code').textContent(), 'ls -a');
       assert.equal(await panel(l).locator('.answer-description').textContent(), 'List the files');
       assert.deepEqual(await panel(l).locator('.answer-actions button').allTextContents(), [
-        'Allow',
-        'Allow always',
-        'Deny',
+        'Answer in the terminal',
+        'No',
+        'Yes',
       ]);
-      assert.match((await panel(l).locator('.answer-rules').textContent()) ?? '', /Bash\(ls:\*\)/);
+      assert.deepEqual(await panel(l).locator('.answer-option').allTextContents(), [
+        '1. Yes',
+        '2. Yes, and always allow Bash(ls:*) (local settings)',
+      ]);
       assert.equal(await l.page.locator('#chat .composer-input').isDisabled(), true);
       assert.match(
         (await l.page.locator('#chat .composer-input').getAttribute('placeholder')) ?? '',
@@ -162,13 +175,16 @@ test('the answer panel above the composer', async (t) => {
       );
       assert.equal(await l.page.locator('#chat .composer-note').isVisible(), false);
 
-      await panel(l).getByRole('button', { name: 'Allow always' }).click();
+      await sleep(600);
+      assert.equal(await yes(l).isDisabled(), true, 'nothing is picked');
+      await option(l, /always allow/).check();
+      await yes(l).click();
       const sent = await nthAnswer(l, 1);
       assert.deepEqual(
         { session: sent['session'], prompt: sent['prompt'], decision: sent['decision'] },
         { session: S1, prompt: BASH.id, decision: { kind: 'allow-always' } },
       );
-      assert.equal(await panel(l).getByRole('button', { name: 'Deny' }).isDisabled(), true);
+      assert.equal(await panel(l).getByRole('button', { name: 'No' }).isDisabled(), true);
       l.w.answer(sent, { ok: true });
       await until(
         async () =>
@@ -180,16 +196,13 @@ test('the answer panel above the composer', async (t) => {
     },
   );
 
-  await t.test('no Allow always when the request offers no rule; Deny sends deny', async (t) => {
+  await t.test('one option when the request offers no rule; No sends deny', async (t) => {
     const l = await world(t, chromium);
     await showChat(l, S1);
     l.prompt(S1, { ...BASH, always: [] });
     await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
-    assert.deepEqual(await panel(l).locator('.answer-actions button').allTextContents(), [
-      'Allow',
-      'Deny',
-    ]);
-    await panel(l).getByRole('button', { name: 'Deny' }).click();
+    assert.deepEqual(await panel(l).locator('.answer-option').allTextContents(), ['1. Yes']);
+    await panel(l).getByRole('button', { name: 'No' }).click();
     assert.deepEqual((await nthAnswer(l, 1))['decision'], { kind: 'deny' });
   });
 
@@ -226,8 +239,8 @@ test('the answer panel above the composer', async (t) => {
         'the cut prompt',
       );
       assert.deepEqual(await panel(l).locator('.answer-actions button').allTextContents(), [
-        'Deny',
         'Answer in the terminal',
+        'No',
       ]);
       await panel(l).getByRole('button', { name: 'Answer in the terminal' }).click();
       assert.deepEqual((await nthAnswer(l, 1))['decision'], { kind: 'terminal' });
@@ -257,8 +270,8 @@ test('the answer panel above the composer', async (t) => {
         /can hide or reorder text/,
       );
       assert.deepEqual(await panel(l).locator('.answer-actions button').allTextContents(), [
-        'Deny',
         'Answer in the terminal',
+        'No',
       ]);
     },
   );
@@ -268,7 +281,8 @@ test('the answer panel above the composer', async (t) => {
     await showChat(l, S1);
     l.prompt(S1, BASH);
     await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
-    await panel(l).getByRole('button', { name: 'Allow', exact: true }).click();
+    await option(l, /^1\. Yes/).check();
+    await yes(l).click();
     l.w.answer(await nthAnswer(l, 1), {
       ok: false,
       error: 'Claude no longer asks this; look at the terminal',
@@ -279,10 +293,7 @@ test('the answer panel above the composer', async (t) => {
       await status.textContent(),
       'The answer did not go: Claude no longer asks this; look at the terminal.',
     );
-    assert.equal(
-      await panel(l).getByRole('button', { name: 'Allow', exact: true }).isDisabled(),
-      false,
-    );
+    assert.equal(await yes(l).isDisabled(), false);
   });
 
   await t.test(
@@ -404,8 +415,9 @@ test('the answer panel above the composer', async (t) => {
       const l = await world(t, chromium);
       await showChat(l, S1);
       l.prompt(S1, BASH);
-      const allow = panel(l).getByRole('button', { name: 'Allow', exact: true });
-      await until(async () => !(await allow.isDisabled()), 'Allow is on');
+      const allow = yes(l);
+      await option(l, /^1\. Yes/).check();
+      await until(async () => !(await allow.isDisabled()), 'Yes is on');
       const box = await allow.boundingBox();
       assert.ok(box !== null);
       const other = { ...BASH, id: '00000000000000c3', summary: 'rm x', input: 'rm x' };
@@ -417,7 +429,8 @@ test('the answer panel above the composer', async (t) => {
       await l.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       await sleep(100);
       assert.deepEqual(answers(l), []);
-      await until(async () => !(await allow.isDisabled()), 'Allow is on again');
+      await option(l, /^1\. Yes/).check();
+      await until(async () => !(await allow.isDisabled()), 'Yes is on again');
       await l.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
       const sent = await nthAnswer(l, 1);
       assert.deepEqual(
@@ -438,6 +451,89 @@ test('the answer panel above the composer', async (t) => {
       assert.equal(await l.page.locator('#chat .composer-input').isDisabled(), false);
       await showChat(l, S2);
       await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+    },
+  );
+
+  await t.test('keys: a digit picks, Enter sends it, Esc answers no', async (t) => {
+    const l = await world(t, chromium);
+    await showChat(l, S1);
+    await l.page.locator('#chat .chat-scroll').focus();
+    l.prompt(S1, BASH);
+    await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+    await sleep(600);
+    await l.page.keyboard.press('Enter');
+    await l.page.keyboard.press('9');
+    assert.deepEqual(answers(l), []);
+    await l.page.keyboard.press('2');
+    assert.equal(await option(l, /always allow/).isChecked(), true);
+    assert.deepEqual(answers(l), [], 'a digit alone sends nothing');
+    await l.page.keyboard.press('Enter');
+    assert.deepEqual((await nthAnswer(l, 1))['decision'], { kind: 'allow-always' });
+
+    l.prompt(S1, { ...BASH, id: '00000000000000c3' });
+    await until(async () => !(await option(l, /always allow/).isChecked()), 'the next prompt');
+    await sleep(600);
+    await l.page.keyboard.press('Escape');
+    const denied = await nthAnswer(l, 2);
+    assert.deepEqual(
+      [denied['prompt'], denied['decision']],
+      ['00000000000000c3', { kind: 'deny' }],
+    );
+  });
+
+  await t.test(
+    'over the terminal: it covers the lower part, keeps the terminal’s size, and gives the keyboard back',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showTerminal(l, S1);
+      await l.page.locator('#terminal').click();
+      const inTerminal = (): Promise<boolean> =>
+        l.page.evaluate(
+          () => document.getElementById('terminal')?.contains(document.activeElement) ?? false,
+        );
+      await until(inTerminal, 'the terminal has the keyboard');
+      const before = await l.page.locator('#terminal').boundingBox();
+
+      l.prompt(S1, BASH);
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+      assert.deepEqual(await l.page.locator('#terminal').boundingBox(), before);
+      const cover = await l.page.locator('#answer-cover').boundingBox();
+      assert.ok(before !== null && cover !== null);
+      assert.equal(cover.y + cover.height, before.y + before.height);
+      assert.equal(cover.width, before.width);
+      await until(
+        async () => l.page.evaluate(() => document.activeElement?.classList.contains('answer')),
+        'the panel has the keyboard',
+      );
+      if (process.env['SKD_SHOTS'] === '1') {
+        mkdirSync('/tmp/skd-shots', { recursive: true });
+        await l.page.screenshot({ path: '/tmp/skd-shots/answer-terminal.png' });
+      }
+      await sleep(600);
+      await l.page.keyboard.press('1');
+      await l.page.keyboard.press('Enter');
+      assert.deepEqual((await nthAnswer(l, 1))['decision'], { kind: 'allow' });
+      l.prompt(S1, null);
+      await until(async () => !(await l.page.locator('#answer-cover').isVisible()), 'gone');
+      await until(inTerminal, 'the terminal has the keyboard again');
+    },
+  );
+
+  await t.test(
+    'a prompt that came while another session showed is there on the switch, in both views',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showTerminal(l, S2);
+      l.prompt(S1, BASH);
+      await sleep(200);
+      assert.equal(await panel(l).isVisible(), false);
+      await showTerminal(l, S1);
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+      await option(l, /always allow/).check();
+      await l.page.locator('#cards .header-chat').click();
+      await l.page.locator('#chat .answer').waitFor({ timeout: PAGE_WAIT_MS });
+      assert.equal(await option(l, /always allow/).isChecked(), true, 'the pick is kept');
+      assert.equal(await l.page.locator('#answer-cover').isVisible(), false);
     },
   );
 
