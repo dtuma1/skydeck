@@ -89,7 +89,8 @@ export const DATA_DIR: Spec = [
  * keepers.log and update.log, the log of an update started from the window (F38) —, their
  * rotations and the rotations' temporaries (S2 4.2), the window's light or dark (`theme`, issue
  * #205) and its temporary, and the runtime directory of this store when the rule put it there
- * (`run-<store id>`, S2 4.2).
+ * (`run-<store id>`, S2 4.2), the answer panel's hook settings (permission-hook.json,
+ * hook-settings/) and their temporaries, and the files attached in the chat (attachments/).
  */
 export function stateDirSpec(storeId: string): Spec {
   return [
@@ -114,6 +115,27 @@ export function stateDirSpec(storeId: string): Spec {
     { name: /^\.(?:server|keepers|update)\.log\.1\.tmp$/, kinds: ['file'] },
     { name: 'theme', kinds: ['file'] },
     { name: new RegExp(`^\\.theme\\.${HEX12}\\.tmp$`), kinds: ['file'] },
+    { name: 'permission-hook.json', kinds: ['file'] },
+    { name: new RegExp(`^\\.permission-hook\\.json\\.${HEX12}\\.tmp$`), kinds: ['file'] },
+    {
+      name: 'hook-settings',
+      kinds: ['dir'],
+      inside: [
+        { name: new RegExp(`^${HEX12}\\.(?:json|flag)$`), kinds: ['file'] },
+        { name: new RegExp(`^\\.${HEX12}\\.(?:json|flag)\\.${HEX12}\\.tmp$`), kinds: ['file'] },
+      ],
+    },
+    {
+      name: 'attachments',
+      kinds: ['dir'],
+      inside: [
+        {
+          name: /^[0-9a-f]{16}$/,
+          kinds: ['dir'],
+          inside: [{ name: /^[A-Za-z0-9._-]{1,100}$/, kinds: ['file'] }],
+        },
+      ],
+    },
     { name: `run-${storeId}`, kinds: ['dir'], inside: RUNTIME_DIR },
   ];
 }

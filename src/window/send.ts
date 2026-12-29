@@ -112,6 +112,7 @@ const STOPS: Readonly<Record<Stop, string>> = {
 
 const LINE_ENDS = /\r\n?/g;
 const CONTROLS = /[\x00-\x08\x0b-\x1f\x7f-\x9f]/g;
+const ENDS_IN_FILE = /(?:^|\s)@(?:"[^"\n]*"|\S+)$/;
 const PASTED = /^\[Pasted text #\d+(?: \+(\d+) lines?)?\]$/;
 
 /**
@@ -121,6 +122,11 @@ const PASTED = /^\[Pasted text #\d+(?: \+(\d+) lines?)?\]$/;
  */
 export function cleanPrompt(text: string): string {
   return text.replace(LINE_ENDS, '\n').replace(CONTROLS, '').trim();
+}
+
+/** The clean text as pasted: a space after a last `@<path>` closes Claude Code's list of files. */
+export function pasteOf(clean: string): string {
+  return ENDS_IN_FILE.test(clean) ? `${clean} ` : clean;
 }
 
 export interface SendsDeps {
@@ -293,7 +299,9 @@ export function createSends(deps: SendsDeps): Sends {
   async function deliver(term: string, clean: string): Promise<SendOutcome> {
     const owner = before(await look(term));
     if (typeof owner === 'string') return refused(owner);
-    if (deps.hub.input(term, encoder.encode(`${PASTE_START}${clean}${PASTE_END}`)) !== 'ok') {
+    if (
+      deps.hub.input(term, encoder.encode(`${PASTE_START}${pasteOf(clean)}${PASTE_END}`)) !== 'ok'
+    ) {
       return refused('closed');
     }
     await shown(term, clean);

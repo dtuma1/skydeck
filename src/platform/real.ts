@@ -333,6 +333,18 @@ function realFiles(): Files {
         throw error;
       }
     },
+    writeNewBytes(path, bytes, mode) {
+      const fd = openSync(path, 'wx', mode);
+      try {
+        fchmodSync(fd, mode);
+        writeFileSync(fd, bytes);
+      } catch (error) {
+        unlinkIfThere(path);
+        throw error;
+      } finally {
+        closeSync(fd);
+      }
+    },
     mkdirp(path, mode) {
       mkdirSync(path, { recursive: true, mode });
     },

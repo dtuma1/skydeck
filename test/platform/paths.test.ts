@@ -29,6 +29,7 @@ describe('resolvePlaces (home /h)', () => {
       hookLog: '/h/.local/state/skydeck/hook.log',
       hookSettings: '/h/.local/state/skydeck/permission-hook.json',
       hookSettingsDir: '/h/.local/state/skydeck/hook-settings',
+      attachmentsDir: '/h/.local/state/skydeck/attachments',
       configPath: '/h/.config/skydeck/config.json',
       binLink: '/h/.local/bin/skydeck',
     });

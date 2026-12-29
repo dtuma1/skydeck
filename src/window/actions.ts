@@ -65,6 +65,7 @@ import { createLaunches } from './launches.ts';
 import type { Launched } from './launches.ts';
 import type { PrFetches } from './pr-fetches.ts';
 import type { Sends } from './send.ts';
+import type { Uploads } from './uploads.ts';
 import type { Prompts } from './prompts.ts';
 import type { Shells } from './shells.ts';
 import type { TicketFetches } from './ticket-fetches.ts';
@@ -143,6 +144,9 @@ export interface ActionDeps {
    *  one per server), and the composer's `mode` and `model` (a restart once Claude is idle).
    *  Absent: the kinds answer "skydeck cannot do that action". */
   sends?: Pick<Sends, 'send' | 'mode' | 'whenIdle'>;
+  /** S2 12.6: `act attach`, a part of a file the composer attaches (uploads.ts, one per server).
+   *  Absent: the kind answers "skydeck cannot do that action". */
+  uploads?: Pick<Uploads, 'part'>;
   /** S2 12.6: a mode act ended, whatever its outcome: the footer is read again for the lists. */
   modeChanged?: (term: string) => void;
   /** Fork plan unit 4 (S2 8.2.10): `act answer`, the page's answer to a held prompt (prompts.ts,
@@ -633,6 +637,12 @@ export function createActions(deps: ActionDeps): ActionHandler {
           ? { ...refusal(sent.error), typed: true }
           : refusal(sent.error);
       }
+      case 'attach': {
+        if (deps.uploads === undefined) return refusal(NOT_AN_ACTION);
+        const taken = deps.uploads.part(page.windowId, action);
+        if (!taken.ok) return refusal(taken.error);
+        return taken.path === null ? DONE : { ...DONE, path: taken.path };
+      }
       case 'mode': {
         if (deps.sends === undefined) return refusal(NOT_AN_ACTION);
         try {
@@ -775,7 +785,7 @@ export function createActions(deps: ActionDeps): ActionHandler {
 
   return {
     async act(page, given) {
-      const { ok, lines, error, sessionId, ended, settings, update, typed } = await answer(
+      const { ok, lines, error, sessionId, ended, settings, update, typed, path } = await answer(
         page,
         given,
       );
@@ -794,6 +804,7 @@ export function createActions(deps: ActionDeps): ActionHandler {
         // F38: its texts are sanitised by the checker (src/update/record.ts).
         ...(update === undefined ? {} : { update }),
         ...(typed === undefined ? {} : { typed }),
+        ...(path === undefined ? {} : { path }),
       };
     },
   };

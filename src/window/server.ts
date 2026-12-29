@@ -95,6 +95,7 @@ import { createSeen } from './seen.ts';
 import { createSettings } from './settings.ts';
 import { createLiveModes } from './live-modes.ts';
 import { createSends } from './send.ts';
+import { createUploads } from './uploads.ts';
 import { createShells, ENDED_AT_ONCE_MS } from './shells.ts';
 import type { Seen } from './seen.ts';
 import { selectedPayload } from './selected.ts';
@@ -894,6 +895,13 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       launch: launchOf,
       log,
     });
+    const uploads = createUploads({
+      files: fs,
+      clock,
+      dir: deck.places.attachmentsDir,
+      id: () => Buffer.from(platform.randomBytes(8)).toString('hex'),
+      log: quietLog,
+    });
     const liveModes = createLiveModes({
       hub: created,
       read: (term) => sends.liveMode(term),
@@ -938,6 +946,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       },
       shells,
       sends,
+      uploads,
       modeChanged: (term) => {
         liveModes.again(term);
       },
@@ -1214,6 +1223,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
         liveModes.look();
         // S2 8.2.10: after the refresh's ingest, so a start still in the spool keeps its copy.
         if (ready) launchSettings.sweep(new Set(created.list().map((term) => term.id)));
+        uploads.sweep();
       },
       // F44: an act's write (reloadNow) sets the numbers before the lists go out; it never throws.
       afterReload: parkedNow,

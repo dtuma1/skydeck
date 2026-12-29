@@ -60,6 +60,9 @@ section first.
    the store, a log, `localStorage` or a fixture. So does what a held permission request or
    question of the fork's answer panel holds (its tool input, its questions, the answer): the
    server's memory while the request is held, and the page's.
+   The second exception is a file the user attaches in the chat composer (the fork owner's request
+   of 29-12-2026): Claude Code reads a file by its path, so the server saves it, readable by the
+   user only, under `<stateDir>/attachments/`, and removes it after seven days.
 5. **Resume by id, with the session's own launch command.** Never by name (names are not unique).
    skydeck never adds a permission flag that the session was not started with.
 6. **Nothing is destroyed or moved automatically.** "Done" only hides; "Parked" only sets a

@@ -88,6 +88,7 @@ import { createChat, loadChosen, saveChosen } from './chat.js';
 import { chatSessionOf, isBusy, toggleChosen } from './chat-text.js';
 import { createAnswerPanel, inXterm } from './answer.js';
 import { createComposer } from './composer.js';
+import { createUpload } from './upload.js';
 import { createConnection, TEXTS } from './connection.js';
 import { createEditor } from './edit.js';
 import { createEndDialog } from './end-dialog.js';
@@ -462,6 +463,7 @@ const answerPanel = createAnswerPanel(answerPlaces, {
  */
 const composer = createComposer(dom.chat, {
   send: (term, text) => act({ kind: 'send', term, text }),
+  upload: createUpload((part) => act(part)),
   mode: (term, mode) => act({ kind: 'mode', term, mode }),
   model: (term, model) => act({ kind: 'model', term, model }),
   position: (session) => chat.position(session),

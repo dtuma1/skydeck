@@ -23,6 +23,9 @@ export const COMPOSER_TEXTS = {
   subagentAsks: 'A subagent asks something. Answer it above.',
   none: 'There is no session to type to.',
   sending: 'Sending…',
+  attaching: 'attaching…',
+  drop: 'Drop files to attach them',
+  folder: 'A folder cannot be attached. Attach its files.',
   notSent: 'The message did not go',
   lost: 'The connection dropped during the send. Check the terminal before you send again.',
   lostControl: 'The connection dropped during the change. Check the terminal.',
@@ -277,6 +280,50 @@ export function promptOf(text) {
     .replace(/\r\n?/g, '\n')
     .replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '')
     .trim();
+}
+
+/**
+ * The prompt with the attached files after its text, each as Claude Code's `@<path>` on a line.
+ * @param {string} text
+ * @param {readonly string[]} paths
+ * @returns {string}
+ */
+export function withFiles(text, paths) {
+  const refs = paths.map((path) => (/\s/.test(path) ? `@"${path}"` : `@${path}`));
+  return [text, ...refs].filter((line) => line !== '').join('\n');
+}
+
+const ATTACHED = /^@"?\/[^"\n]*\/attachments\/[0-9a-f]{16}\/([A-Za-z0-9._-]+)"?$/;
+
+/**
+ * A sent prompt as the chat shows it: its text, and the names of the files `withFiles` added.
+ * @param {string} prompt
+ * @returns {{ text: string, files: string[] }}
+ */
+export function splitFiles(prompt) {
+  const lines = prompt.split('\n');
+  /** @type {string[]} */
+  const files = [];
+  for (;;) {
+    const name = ATTACHED.exec(lines.at(-1)?.trim() ?? '')?.[1];
+    if (name === undefined) {
+      return { text: lines.join('\n'), files };
+    }
+    files.unshift(name);
+    lines.pop();
+  }
+}
+
+/**
+ * @param {number} bytes
+ * @returns {string}
+ */
+export function fileSize(bytes) {
+  if (bytes < 1024) {
+    return `${bytes} B`;
+  }
+  const kb = bytes / 1024;
+  return kb < 1024 ? `${Math.round(kb)} KB` : `${(kb / 1024).toFixed(1)} MB`;
 }
 
 /**

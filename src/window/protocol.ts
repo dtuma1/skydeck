@@ -174,7 +174,9 @@ export interface ResizeMessage {
  *
  *  Fork plan unit 3 (S2 12.6): `send` types the prompt `text` (at most 64 KiB) into the window's
  *  terminal `term`: only into Claude Code's empty input box, the text as a paste, and Enter only
- *  once the box shows it (src/window/send.ts); the text is never stored or logged. `mode` presses
+ *  once the box shows it (src/window/send.ts); the text is never stored or logged. `attach` is one
+ *  part of a file the prompt will name; the last part's result has its `path`
+ *  (src/window/uploads.ts). `mode` presses
  *  Shift+Tab in that terminal until Claude Code's footer shows `mode`, only into the empty box of
  *  an idle Claude; `model` restarts the session `term` holds with `--model <model>` and the mode
  *  its footer shows (as `restart` does, the flags made from the recorded launch), only while
@@ -296,6 +298,19 @@ export type ActMessage =
     }
   | { t: 'act'; id: number; kind: 'restart'; term: string; sessionId: string; flags?: string }
   | { t: 'act'; id: number; kind: 'send'; term: string; text: string }
+  | {
+      t: 'act';
+      id: number;
+      kind: 'attach';
+      /** The page's id of the file: 16 hexadecimal digits, the same for each of its parts. */
+      file: string;
+      name: string;
+      size: number;
+      /** Where this part starts in the file, in bytes. */
+      at: number;
+      /** The part's bytes as base64, at most ATTACH_PART of them. */
+      data: string;
+    }
   | { t: 'act'; id: number; kind: 'mode'; term: string; mode: PermissionMode }
   | { t: 'act'; id: number; kind: 'model'; term: string; model: ModelAlias }
   | {
@@ -895,6 +910,8 @@ export interface ResultMessage {
   /** Fork plan unit 3, `send` only, with a refusal: true when the text is in the terminal but
    *  Enter was not written (S2 8.2.3's `typed`). Absent for every other kind and refusal. */
   typed?: true;
+  /** `attach` only, for a file's last part: where the server saved the file. */
+  path?: string;
 }
 /** F36 (S2 12.13): a JSON value, as config.json holds one. */
 export type SettingValue =
@@ -1130,6 +1147,10 @@ type Fields = Record<string, unknown>;
 const TEXT_LIMIT = 1024;
 const PATH_LIMIT = 4096;
 const DATA_LIMIT = 64 * 1024;
+/** The largest file the composer attaches. */
+export const MAX_ATTACHMENT = 30 * 1024 * 1024;
+/** The most bytes of a file in one `attach`; as base64 they stay under the message limit. */
+export const ATTACH_PART = 512 * 1024;
 /** A note's `text` and `base` (plan D5): its largest `act`, every character escaped by JSON (six
  *  bytes), stays under the WebSocket's message limit of 1 MiB. */
 const NOTE_LIMIT = 64 * 1024;
@@ -1258,6 +1279,12 @@ const BOOLEAN: Check = (value, where) =>
   typeof value === 'boolean' ? null : `${where}: wrong type`;
 /** S2 8.2.10: a held prompt's id. */
 const PROMPT_ID = matching(/^[0-9a-f]{16}$/);
+const BASE64 = /^[A-Za-z0-9+/]*={0,2}$/;
+const PART: Check = (value, where) => {
+  if (typeof value !== 'string') return `${where}: wrong type`;
+  if (value.length > Math.ceil(ATTACH_PART / 3) * 4) return `${where}: too long`;
+  return value.length % 4 === 0 && BASE64.test(value) ? null : `${where}: wrong value`;
+};
 const STRING: Check = (value, where) => (typeof value === 'string' ? null : `${where}: wrong type`);
 const TRUE: Check = (value, where) => {
   if (typeof value !== 'boolean') return `${where}: wrong type`;
@@ -1456,6 +1483,16 @@ const ACTS: Readonly<Record<string, Check>> = {
     'flags',
   ]),
   send: object({ t: ANY, id: COUNT, kind: ANY, term: TERM, text: PROMPT }),
+  attach: object({
+    t: ANY,
+    id: COUNT,
+    kind: ANY,
+    file: PROMPT_ID,
+    name: TEXT,
+    size: COUNT,
+    at: COUNT,
+    data: PART,
+  }),
   mode: object({ t: ANY, id: COUNT, kind: ANY, term: TERM, mode: oneOf(...PERMISSION_MODES) }),
   model: object({ t: ANY, id: COUNT, kind: ANY, term: TERM, model: oneOf(...MODEL_ALIASES) }),
   // The fork's answer panel (S2 8.2.10): a held prompt of a session, and the page's decision.
