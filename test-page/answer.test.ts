@@ -570,6 +570,10 @@ test('the answer panel above the composer', async (t) => {
       await sleep(700);
       await l.page.keyboard.type('and 1 more', { delay: 80 });
       await l.page.keyboard.press('Enter');
+      await settled(l);
+      await l.page.keyboard.type('2 files please', { delay: 80 });
+      await settled(l);
+      await l.page.keyboard.press('Enter');
       await sleep(200);
       assert.deepEqual(answers(l), []);
       assert.equal(await panel(l).locator('.answer-pick:checked').count(), 0);
@@ -645,6 +649,72 @@ test('the answer panel above the composer', async (t) => {
         await sleep(100);
         assert.equal(await inPanel(), true, what);
       }
+    },
+  );
+
+  await t.test('a letter takes back the digits’ pick only, in a question too', async (t) => {
+    const l = await world(t, chromium);
+    await showChat(l, S1);
+    await l.page.locator('#chat .chat-scroll').focus();
+    l.prompt(S1, ASK);
+    await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+    await settled(l);
+    await option(l, /Red/).check();
+    await l.page.keyboard.press('2');
+    assert.equal(await option(l, /Blue/).isChecked(), true);
+    await l.page.keyboard.press('x');
+    assert.equal(await option(l, /Red/).isChecked(), true, 'the click’s pick is back');
+    await l.page.keyboard.press('y');
+    assert.equal(await option(l, /Red/).isChecked(), true);
+  });
+
+  await t.test('a stray key on a button keeps the keyboard in the panel', async (t) => {
+    const l = await world(t, chromium);
+    await showChat(l, S1);
+    l.prompt(S1, BASH);
+    await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+    await settled(l);
+    await option(l, /^1\. Yes/).check();
+    await yes(l).focus();
+    await l.page.keyboard.press('x');
+    assert.equal(
+      await l.page.evaluate(() => document.activeElement?.classList.contains('answer')),
+      true,
+    );
+    await settled(l);
+    await l.page.keyboard.press('Escape');
+    assert.deepEqual((await nthAnswer(l, 1))['decision'], { kind: 'deny' });
+  });
+
+  await t.test(
+    'the find bar of a covered terminal keeps the keyboard; Esc gives it to the panel',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showTerminal(l, S1);
+      await l.page.locator('#terminal').click();
+      l.prompt(S1, BASH);
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+      await settled(l);
+      await l.page.keyboard.press('Control+Shift+F');
+      const find = l.page.locator('#terminal .tv-find-input');
+      await find.waitFor();
+      await l.page.keyboard.type('2');
+      assert.equal(await find.inputValue(), '2');
+      await l.page.keyboard.press('Enter');
+      l.prompt(S1, { ...BASH, id: '00000000000000c3', input: 'rm x', summary: 'rm x' });
+      await until(
+        async () => (await panel(l).locator('.answer-code').textContent()) === 'rm x',
+        'the new prompt',
+      );
+      await settled(l);
+      await l.page.keyboard.type('3');
+      assert.equal(await find.inputValue(), '23');
+      assert.deepEqual(answers(l), []);
+      await l.page.keyboard.press('Escape');
+      await until(
+        async () => l.page.evaluate(() => document.activeElement?.closest('.answer') !== null),
+        'the panel has the keyboard',
+      );
     },
   );
 

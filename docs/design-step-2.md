@@ -4863,7 +4863,7 @@ nothing; `ls` is unchanged.
   (8.2.10): in the chat view between the chat and the composer, in the terminal view over the lower
   part of the terminal (`#answer-cover`, at least 340 px high, never higher than the terminal, and
   as wide, so that it hides Claude Code's own dialog). While it covers the terminal the keyboard
-  never goes there: whatever gives it to the terminal, the panel takes it. It takes no room of the terminal, whose size stays, and it is
+  never goes there: whatever gives it to the terminal, the panel takes it (the find bar keeps it). It takes no room of the terminal, whose size stays, and it is
   not laid out while a shell's panel fills the area. A prompt that came while another session
   showed is there when its session is selected. Its title is
   `Allow <tool>?` for a permission, with the command, file or address the tool acts on in a code
@@ -4886,7 +4886,7 @@ nothing; `ls` is unchanged.
   composer too) or the session's terminal has the keyboard, the keyboard goes to the panel itself, never to a button, so a key
   already held answers nothing; Yes, Submit, the options and the panel's keys stay off until 500 ms
   pass without a key, also against a click meant for the prompt it replaced. A key the panel has
-  no use for (a letter) starts the 500 ms again, so text typed for Claude answers nothing. While the panel has the keyboard
+  no use for (a letter) starts the 500 ms again and takes back what digits picked, so text typed for Claude answers nothing. While the panel has the keyboard
   the page's keys leave it alone. For the
   main agent Claude Code's own dialog stays in the terminal; an answer there releases the panel
   (8.2.10). Answer in the terminal takes the panel away and leaves the request to that dialog.

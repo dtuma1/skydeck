@@ -86,7 +86,7 @@ import { NOTHING_TO_CARRY } from './carry-over-text.js';
 import { createCards } from './cards.js';
 import { createChat, loadChosen, saveChosen } from './chat.js';
 import { chatSessionOf, isBusy, toggleChosen } from './chat-text.js';
-import { createAnswerPanel } from './answer.js';
+import { createAnswerPanel, inXterm } from './answer.js';
 import { createComposer } from './composer.js';
 import { createConnection, TEXTS } from './connection.js';
 import { createEditor } from './edit.js';
@@ -2769,6 +2769,7 @@ function shellLaidOut(mode, before) {
     const flip = {
       fromSession:
         dom.terminal.contains(at) ||
+        answerPlaces.cover.contains(at) ||
         // Already blurred by the hiding: the zone's side says where it was.
         ((at === null || at === document.body) &&
           state.zone === 'terminal' &&
@@ -3270,7 +3271,8 @@ document.addEventListener('focusin', (event) => {
   } else if (dom.terminal.contains(target)) {
     state.shellSide = 'session';
     // Whatever gave the covered terminal the keyboard: its keys would answer a dialog nobody sees.
-    if (answerPanel.focusOverTerminal()) {
+    // The find bar, in the same root, keeps it.
+    if (inXterm(target) && answerPanel.focusOverTerminal()) {
       return;
     }
   } else if (answerPlaces.cover.contains(target)) {

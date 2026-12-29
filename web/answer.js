@@ -52,6 +52,12 @@ function button(className, text) {
   return node;
 }
 
+/**
+ * @param {EventTarget | null} node
+ * @returns {boolean} whether `node` is in a terminal itself, not in its find bar
+ */
+export const inXterm = (node) => node instanceof Element && node.closest('.xterm') !== null;
+
 /** @typedef {'chat' | 'terminal'} AnswerPlace */
 
 /**
@@ -88,6 +94,10 @@ export function createAnswerPanel(places, deps) {
   let actions = [];
   let status = /** @type {HTMLElement | null} */ (null);
   let settling = false;
+  /** @type {(() => void)[]} */
+  let syncs = [];
+  /** @type {(() => void) | null} */
+  let undoDigits = null;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let settleTimer = null;
 
@@ -106,6 +116,12 @@ export function createAnswerPanel(places, deps) {
       clearTimeout(settleTimer);
     }
     settling = true;
+    if (
+      document.activeElement instanceof HTMLButtonElement &&
+      host.contains(document.activeElement)
+    ) {
+      host.focus();
+    }
     settleTimer = setTimeout(() => {
       settleTimer = null;
       settling = false;
@@ -225,8 +241,13 @@ export function createAnswerPanel(places, deps) {
         input.type = 'radio';
         input.name = `answer-${prompt.id}`;
         input.value = kind;
-        input.checked = choices.get(prompt.id) === kind;
+        const sync = () => {
+          input.checked = choices.get(prompt.id) === kind;
+        };
+        sync();
+        syncs.push(sync);
         input.addEventListener('change', () => {
+          undoDigits = null;
           choices.set(prompt.id, kind);
           paintState();
         });
@@ -320,9 +341,13 @@ export function createAnswerPanel(places, deps) {
     const inField = target.matches('.answer-other, .answer-note');
     const chord = event.ctrlKey || event.altKey || event.metaKey;
     const digit = slotOf(event);
-    const presses = event.key === ' ' && target.matches('.answer-pick, button');
+    const presses = event.key === ' ' && target.matches('.answer-pick, .answer-code, button');
     const stray = event.key.length === 1 && !chord && digit === null && !presses;
     if (!inField && (settling || stray)) {
+      if (stray) {
+        undoDigits?.();
+        undoDigits = null;
+      }
       settle();
       if (!chord && (event.key.length === 1 || event.key === 'Enter' || event.key === 'Escape')) {
         event.preventDefault();
@@ -357,8 +382,10 @@ export function createAnswerPanel(places, deps) {
       target.closest('.answer-question') ?? host.querySelector('.answer-question') ?? host;
     const input = box.querySelectorAll('.answer-pick')[digit - 1];
     if (input instanceof HTMLInputElement) {
+      const undo = undoDigits ?? restorer(shown);
       input.focus();
       input.click();
+      undoDigits = undo;
     }
   });
 
@@ -399,6 +426,7 @@ export function createAnswerPanel(places, deps) {
     };
     /** @param {(draft: QuestionDraft) => QuestionDraft} change */
     const update = (change) => {
+      undoDigits = null;
       const all = draftOf(prompt);
       const draft = all[index];
       if (draft !== undefined) {
@@ -432,13 +460,38 @@ export function createAnswerPanel(places, deps) {
     note.value = draftOf(prompt)[index]?.note ?? '';
     note.addEventListener('input', () => update((draft) => ({ ...draft, note: note.value })));
     box.append(other, note);
+    syncs.push(sync);
     sync();
     return box;
+  }
+
+  /**
+   * @param {PromptPayload} prompt
+   * @returns {() => void} puts the picks back as they are now
+   */
+  function restorer(prompt) {
+    const choice = choices.get(prompt.id);
+    const draft = structuredClone(drafts.get(prompt.id));
+    return () => {
+      if (choice === undefined) {
+        choices.delete(prompt.id);
+      } else {
+        choices.set(prompt.id, choice);
+      }
+      if (draft !== undefined) {
+        drafts.set(prompt.id, draft);
+      }
+      for (const sync of syncs) {
+        sync();
+      }
+    };
   }
 
   /** @param {PromptPayload} prompt */
   function build(prompt) {
     actions = [];
+    syncs = [];
+    undoDigits = null;
     const head = element('div', 'answer-head');
     head.appendChild(element('h2', 'answer-title', titleOf(prompt)));
     const agent = agentLine(prompt);
@@ -473,7 +526,9 @@ export function createAnswerPanel(places, deps) {
     show(id, prompt, at) {
       session = id;
       const active = document.activeElement;
-      const hadKeyboard = places[at].contains(active) || host.contains(active);
+      const hadKeyboard =
+        host.contains(active) ||
+        (places[at].contains(active) && (at === 'chat' || inXterm(active)));
       if (at !== place) {
         place = at;
         if (at === 'chat') {
