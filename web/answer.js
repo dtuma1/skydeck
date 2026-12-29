@@ -7,11 +7,14 @@ import {
   answersOf,
   emptyDraft,
   moreLine,
+  permissionOptions,
   pick,
   shownPrompt,
   titleOf,
   typeOther,
 } from './answer-text.js';
+
+import { slotOf } from './keys.js';
 
 /** @import { AnswerDecision, PromptPayload, PromptQuestion, ResultMessage } from '../src/window/protocol.ts' */
 /** @import { QuestionDraft } from './answer-text.js' */
@@ -50,20 +53,39 @@ function button(className, text) {
 }
 
 /**
- * The answer panel above the composer: a held permission request or AskUserQuestion of the
- * session the chat shows, answered from the page. What is picked and typed stays in memory.
- * @param {HTMLElement} root `#chat`
+ * @param {EventTarget | null} node
+ * @returns {boolean} whether `node` is in a terminal itself, not in its find bar
+ */
+export const inXterm = (node) => node instanceof Element && node.closest('.xterm') !== null;
+
+/** @typedef {'chat' | 'terminal'} AnswerPlace */
+
+/**
+ * @typedef {object} AnswerPlaces
+ * @property {HTMLElement} chat `#chat`: the panel sits above its composer
+ * @property {HTMLElement} terminal `#terminal`: the panel covers its lower part
+ * @property {HTMLElement} cover `#answer-cover`, which holds the panel over the terminal
+ */
+
+/**
+ * The answer panel: a held permission request or AskUserQuestion of the session shown, answered
+ * from the page, in the chat or over the terminal. What is picked and typed stays in memory.
+ * @param {AnswerPlaces} places
  * @param {AnswerDeps} deps
  */
-export function createAnswerPanel(root, deps) {
+export function createAnswerPanel(places, deps) {
   const host = /** @type {HTMLElement} */ (element('section', 'answer'));
   host.hidden = true;
   host.tabIndex = -1;
   host.setAttribute('aria-label', ANSWER_TEXTS.label);
-  root.appendChild(host);
+  const inChat = document.createComment('answer');
+  places.chat.append(inChat, host);
 
   /** @type {Map<string, QuestionDraft[]>} */
   const drafts = new Map();
+  /** @type {Map<string, 'allow' | 'allow-always'>} */
+  const choices = new Map();
+  let place = /** @type {AnswerPlace} */ ('chat');
   /** @type {Map<string, { sending: boolean, note: string | null, answered: boolean }>} */
   const states = new Map();
   let session = /** @type {string | null} */ (null);
@@ -72,12 +94,37 @@ export function createAnswerPanel(root, deps) {
   let actions = [];
   let status = /** @type {HTMLElement | null} */ (null);
   let settling = false;
+  /** @type {(() => void)[]} */
+  let syncs = [];
+  /** @type {(() => void) | null} */
+  let undoDigits = null;
+  /** @type {HTMLInputElement | null} */
+  let digitPick = null;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let settleTimer = null;
 
-  new ResizeObserver(() => {
-    root.style.setProperty('--answer-height', host.hidden ? '0px' : `${host.offsetHeight}px`);
-  }).observe(host);
+  function measure() {
+    const height = host.hidden || place !== 'chat' ? 0 : host.offsetHeight;
+    places.chat.style.setProperty('--answer-height', `${height}px`);
+    places.cover.style.setProperty('--covered-height', `${places.terminal.offsetHeight}px`);
+  }
+  const sizes = new ResizeObserver(measure);
+  sizes.observe(host);
+  sizes.observe(places.terminal);
+
+  /** Holds back every yes until SETTLE_MS pass with no other call: a new prompt, or typing meant for elsewhere. */
+  function settle() {
+    if (settleTimer !== null) {
+      clearTimeout(settleTimer);
+    }
+    settling = true;
+    settleTimer = setTimeout(() => {
+      settleTimer = null;
+      settling = false;
+      paintState();
+    }, SETTLE_MS);
+    paintState();
+  }
 
   /** @param {string} id */
   const stateOf = (id) => states.get(id) ?? { sending: false, note: null, answered: false };
@@ -96,7 +143,8 @@ export function createAnswerPanel(root, deps) {
     status.hidden = line === null;
     status.dataset.kind = now.note !== null && !now.sending && !now.answered ? 'error' : 'info';
     host.setAttribute('aria-busy', String(now.sending));
-    const ready = shown.kind !== 'question' || answersOf(shown.questions, draftOf(shown)) !== null;
+    host.toggleAttribute('data-settling', settling);
+    const ready = decisionOf(shown) !== null;
     for (const action of actions) {
       const yes = action.dataset.yes === 'yes';
       action.disabled =
@@ -112,6 +160,19 @@ export function createAnswerPanel(root, deps) {
     const draft = drafts.get(prompt.id) ?? emptyDraft(prompt.questions);
     drafts.set(prompt.id, draft);
     return draft;
+  }
+
+  /**
+   * @param {PromptPayload} prompt
+   * @returns {AnswerDecision | null} what the primary button sends; null while nothing is picked
+   */
+  function decisionOf(prompt) {
+    if (prompt.kind === 'question') {
+      const answers = answersOf(prompt.questions, draftOf(prompt));
+      return answers === null ? null : { kind: 'answers', answers };
+    }
+    const kind = choices.get(prompt.id);
+    return kind === undefined ? null : { kind };
   }
 
   /**
@@ -166,38 +227,169 @@ export function createAnswerPanel(root, deps) {
     if (prompt.hidden) {
       parts.push(element('p', 'answer-warning answer-hidden', ANSWER_TEXTS.hidden));
     }
-    const row = element('div', 'answer-actions');
-    if (prompt.allow) {
-      const allow = button('answer-button answer-primary', ANSWER_TEXTS.allow);
-      allow.dataset.yes = 'yes';
-      allow.addEventListener('click', () => void send(prompt, { kind: 'allow' }));
-      row.appendChild(allow);
+    const options = permissionOptions(prompt);
+    if (options.length > 0) {
+      const box = element('div', 'answer-options');
+      box.setAttribute('role', 'radiogroup');
+      box.setAttribute('aria-label', titleOf(prompt));
+      for (const [index, { kind, text }] of options.entries()) {
+        const { label, input } = optionRow(index + 1, text, null);
+        input.type = 'radio';
+        input.name = `answer-${prompt.id}`;
+        input.value = kind;
+        const sync = () => {
+          input.checked = choices.get(prompt.id) === kind;
+        };
+        sync();
+        syncs.push(sync);
+        input.addEventListener('change', () => {
+          undoDigits = null;
+          choices.set(prompt.id, kind);
+          paintState();
+        });
+        box.appendChild(label);
+      }
+      parts.push(box);
     }
-    if (prompt.allow && prompt.always.length > 0) {
-      const always = button('answer-button answer-always', ANSWER_TEXTS.always);
-      always.dataset.yes = 'yes';
-      always.title = prompt.always.join('\n');
-      always.setAttribute('aria-describedby', 'answer-rules');
-      always.addEventListener('click', () => void send(prompt, { kind: 'allow-always' }));
-      row.appendChild(always);
-    }
-    const deny = button('answer-button answer-deny', ANSWER_TEXTS.deny);
-    deny.addEventListener('click', () => void send(prompt, { kind: 'deny' }));
-    row.appendChild(deny);
-    if (!prompt.allow) {
-      const terminal = button('answer-button answer-terminal', ANSWER_TEXTS.terminal);
-      terminal.addEventListener('click', () => void send(prompt, { kind: 'terminal' }));
-      row.appendChild(terminal);
-    }
-    parts.push(row);
-    if (prompt.allow && prompt.always.length > 0) {
-      const rules = element('p', 'answer-rules', `Allow always: ${prompt.always.join('; ')}`);
-      rules.id = 'answer-rules';
-      parts.push(rules);
-    }
-    actions = [...row.querySelectorAll('button')];
     return parts;
   }
+
+  /**
+   * @param {number} number
+   * @param {string} text
+   * @param {string | null} description
+   * @returns {{ label: HTMLElement, input: HTMLInputElement }}
+   */
+  function optionRow(number, text, description) {
+    const label = element('label', 'answer-option');
+    const input = /** @type {HTMLInputElement} */ (element('input', 'answer-pick'));
+    const words = element('span', 'answer-option-text');
+    const line = element('span', 'answer-option-label');
+    line.append(element('span', 'answer-option-number', `${number}. `), text);
+    words.appendChild(line);
+    if (description !== null) {
+      words.appendChild(element('span', 'answer-option-description', description));
+    }
+    label.append(input, words);
+    return { label, input };
+  }
+
+  /**
+   * @param {PromptPayload} prompt
+   * @returns {HTMLElement}
+   */
+  function actionRow(prompt) {
+    const question = prompt.kind === 'question';
+    const row = element('div', 'answer-actions');
+    const terminal = button('answer-link answer-terminal', ANSWER_TEXTS.terminal);
+    terminal.addEventListener('click', () => void send(prompt, { kind: 'terminal' }));
+    const no = button(
+      'answer-button answer-deny',
+      question ? ANSWER_TEXTS.cancel : ANSWER_TEXTS.no,
+    );
+    no.title = ANSWER_TEXTS.noTitle;
+    no.addEventListener('click', () => void send(prompt, { kind: 'deny' }));
+    row.append(terminal, no);
+    if (question || prompt.allow) {
+      const primary = button(
+        'answer-button answer-primary',
+        question ? ANSWER_TEXTS.submit : ANSWER_TEXTS.yes,
+      );
+      primary.dataset.yes = 'yes';
+      primary.dataset.submit = 'yes';
+      primary.addEventListener('click', submit);
+      row.appendChild(primary);
+    }
+    actions = [...row.querySelectorAll('button')];
+    return row;
+  }
+
+  function submit() {
+    const decision = shown === null || settling ? null : decisionOf(shown);
+    if (shown !== null && decision !== null) {
+      void send(shown, decision);
+    }
+  }
+
+  places.cover.addEventListener('mousedown', (event) => {
+    if (event.target === places.cover) {
+      event.preventDefault();
+      host.focus();
+    }
+  });
+
+  host.addEventListener(
+    'click',
+    (event) => {
+      if (settling && event.target instanceof Element && event.target.closest('.answer-option')) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    },
+    true,
+  );
+
+  host.addEventListener('keydown', (event) => {
+    const target = event.target;
+    if (shown === null || !(target instanceof HTMLElement)) {
+      return;
+    }
+    const inField = target.matches('.answer-other, .answer-note');
+    const chord = event.ctrlKey || event.altKey || event.metaKey;
+    const digit = slotOf(event);
+    const presses =
+      event.key === ' ' &&
+      (undoDigits === null || target !== digitPick) &&
+      target.matches('.answer-pick, .answer-code, button');
+    const erases = event.key === 'Backspace' || event.key === 'Delete';
+    const stray = ((event.key.length === 1 && !chord) || erases) && digit === null && !presses;
+    if (!inField && (settling || stray)) {
+      if (stray) {
+        undoDigits?.();
+        undoDigits = null;
+        host.focus();
+      }
+      settle();
+      if (!chord && (event.key.length === 1 || event.key === 'Enter' || event.key === 'Escape')) {
+        event.preventDefault();
+      }
+      return;
+    }
+    if (event.isComposing || event.keyCode === 229 || chord) {
+      return;
+    }
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      if (!event.repeat && !settling) {
+        void send(shown, { kind: 'deny' });
+      }
+      return;
+    }
+    if (event.key === 'Enter' && !event.shiftKey && !(target instanceof HTMLButtonElement)) {
+      event.preventDefault();
+      if (!event.repeat) {
+        submit();
+      }
+      return;
+    }
+    if (digit === null || inField) {
+      return;
+    }
+    event.preventDefault();
+    if (event.repeat) {
+      return;
+    }
+    const box =
+      target.closest('.answer-question') ?? host.querySelector('.answer-question') ?? host;
+    const input = box.querySelectorAll('.answer-pick')[digit - 1];
+    if (input instanceof HTMLInputElement) {
+      const undo = undoDigits ?? restorer(shown);
+      input.focus();
+      input.click();
+      undoDigits = undo;
+      digitPick = input;
+    }
+  });
 
   /**
    * @param {Extract<PromptPayload, { kind: 'question' }>} prompt
@@ -236,6 +428,7 @@ export function createAnswerPanel(root, deps) {
     };
     /** @param {(draft: QuestionDraft) => QuestionDraft} change */
     const update = (change) => {
+      undoDigits = null;
       const all = draftOf(prompt);
       const draft = all[index];
       if (draft !== undefined) {
@@ -243,9 +436,8 @@ export function createAnswerPanel(root, deps) {
       }
       sync();
     };
-    for (const option of question.options) {
-      const label = element('label', 'answer-option');
-      const input = /** @type {HTMLInputElement} */ (element('input', 'answer-pick'));
+    for (const [at, option] of question.options.entries()) {
+      const { label, input } = optionRow(at + 1, option.label, option.description);
       input.type = question.multiSelect ? 'checkbox' : 'radio';
       input.name = name;
       input.value = option.label;
@@ -253,12 +445,6 @@ export function createAnswerPanel(root, deps) {
         update((draft) => pick(question, draft, option.label)),
       );
       inputs.push(input);
-      const words = element('span', 'answer-option-text');
-      words.appendChild(element('span', 'answer-option-label', option.label));
-      if (option.description !== null) {
-        words.appendChild(element('span', 'answer-option-description', option.description));
-      }
-      label.append(input, words);
       box.appendChild(label);
     }
     other.type = 'text';
@@ -276,36 +462,38 @@ export function createAnswerPanel(root, deps) {
     note.value = draftOf(prompt)[index]?.note ?? '';
     note.addEventListener('input', () => update((draft) => ({ ...draft, note: note.value })));
     box.append(other, note);
+    syncs.push(sync);
     sync();
     return box;
   }
 
   /**
-   * @param {Extract<PromptPayload, { kind: 'question' }>} prompt
-   * @returns {HTMLElement[]}
+   * @param {PromptPayload} prompt
+   * @returns {() => void} puts the picks back as they are now
    */
-  function questionBody(prompt) {
-    const parts = prompt.questions.map((question, index) => questionBox(prompt, question, index));
-    const row = element('div', 'answer-actions');
-    const submit = button('answer-button answer-primary', ANSWER_TEXTS.submit);
-    submit.dataset.submit = 'yes';
-    submit.dataset.yes = 'yes';
-    submit.addEventListener('click', () => {
-      const answers = answersOf(prompt.questions, draftOf(prompt));
-      if (answers !== null) {
-        void send(prompt, { kind: 'answers', answers });
+  function restorer(prompt) {
+    const choice = choices.get(prompt.id);
+    const draft = structuredClone(drafts.get(prompt.id));
+    return () => {
+      if (choice === undefined) {
+        choices.delete(prompt.id);
+      } else {
+        choices.set(prompt.id, choice);
       }
-    });
-    const deny = button('answer-button answer-deny', ANSWER_TEXTS.deny);
-    deny.addEventListener('click', () => void send(prompt, { kind: 'deny' }));
-    row.append(submit, deny);
-    actions = [submit, deny];
-    return [...parts, row];
+      if (draft !== undefined) {
+        drafts.set(prompt.id, draft);
+      }
+      for (const sync of syncs) {
+        sync();
+      }
+    };
   }
 
   /** @param {PromptPayload} prompt */
   function build(prompt) {
     actions = [];
+    syncs = [];
+    undoDigits = null;
     const head = element('div', 'answer-head');
     head.appendChild(element('h2', 'answer-title', titleOf(prompt)));
     const agent = agentLine(prompt);
@@ -315,35 +503,55 @@ export function createAnswerPanel(root, deps) {
     if (prompt.kind === 'permission' && prompt.summary !== '' && prompt.summary !== prompt.input) {
       head.appendChild(element('span', 'answer-summary', prompt.summary));
     }
-    const body = prompt.kind === 'permission' ? permissionBody(prompt) : questionBody(prompt);
+    const body = element('div', 'answer-body');
+    body.append(
+      ...(prompt.kind === 'permission'
+        ? permissionBody(prompt)
+        : prompt.questions.map((question, index) => questionBox(prompt, question, index))),
+    );
+    const row = actionRow(prompt);
     status = element('p', 'answer-status');
     status.setAttribute('role', 'status');
-    host.replaceChildren(head, ...body, status);
+    host.replaceChildren(head, body, status, row);
     paintState();
   }
 
   return {
     /**
-     * Shows the prompt `prompt` of the session `id` (null: none, hidden). The keyboard moves to
-     * the panel itself, never to a button, when a new prompt shows while the chat has it; the
-     * buttons that say yes wait SETTLE_MS after each new prompt.
+     * Shows the prompt `prompt` of the session `id` (null: none, hidden) at `at`. The keyboard
+     * moves to the panel itself, never to a button, when a new prompt shows while the chat or the
+     * terminal it covers has it; what says yes waits (`settle`).
      * @param {string | null} id
      * @param {PromptPayload | null} prompt
+     * @param {AnswerPlace} at
      */
-    show(id, prompt) {
+    show(id, prompt, at) {
       session = id;
+      const active = document.activeElement;
+      const hadKeyboard =
+        host.contains(active) ||
+        (places[at].contains(active) && (at === 'chat' || inXterm(active)));
+      if (at !== place) {
+        place = at;
+        if (at === 'chat') {
+          inChat.after(host);
+        } else {
+          places.cover.appendChild(host);
+        }
+      }
+      places.cover.hidden = at === 'chat' || id === null || prompt === null;
       const next = id === null || prompt === null ? null : shownPrompt(prompt);
       if (next?.id === shown?.id) {
+        measure();
         return;
       }
-      const hadKeyboard = root.contains(document.activeElement);
       shown = next;
       host.hidden = next === null;
       if (settleTimer !== null) {
         clearTimeout(settleTimer);
         settleTimer = null;
       }
-      settling = next !== null;
+      settling = false;
       if (next === null) {
         host.replaceChildren();
         actions = [];
@@ -351,11 +559,8 @@ export function createAnswerPanel(root, deps) {
         return;
       }
       build(next);
-      settleTimer = setTimeout(() => {
-        settleTimer = null;
-        settling = false;
-        paintState();
-      }, SETTLE_MS);
+      measure();
+      settle();
       if (hadKeyboard) {
         host.focus();
       }
@@ -365,12 +570,23 @@ export function createAnswerPanel(root, deps) {
      * @param {ReadonlySet<string>} held
      */
     keep(held) {
-      for (const id of [...drafts.keys(), ...states.keys()]) {
+      for (const id of [...drafts.keys(), ...states.keys(), ...choices.keys()]) {
         if (!held.has(id)) {
+          choices.delete(id);
           drafts.delete(id);
           states.delete(id);
         }
       }
+    },
+    /** @returns {boolean} whether the panel covers the terminal and took the keyboard for it */
+    focusOverTerminal() {
+      if (place !== 'terminal' || host.hidden) {
+        return false;
+      }
+      if (!host.contains(document.activeElement)) {
+        host.focus();
+      }
+      return host.contains(document.activeElement);
     },
     /** @returns {boolean} whether a field or button of the panel has the keyboard */
     holdsKeyboard() {

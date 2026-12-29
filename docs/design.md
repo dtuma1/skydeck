@@ -44,7 +44,7 @@ section first.
    terminal (5.1). It does not depend on Node.js or on the database. (In the fork, a session the
    window launches also gets a separate `command` PermissionRequest hook through `--settings`,
    `bin/skydeck-permission-hook.mjs`, which sends the request to the window's server over its unix
-   socket and waits while the server holds it until the user answers in the chat. It is a program
+   socket and waits while the server holds it until the user answers in the window. It is a program
    of its own because it waits and needs Node.js; `bin/skydeck-hook` is not part of it and still
    never waits. A server that is gone or does not answer leaves Claude Code its own dialog:
    design-step-2.md 8.2.10.)

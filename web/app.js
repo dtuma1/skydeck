@@ -86,7 +86,7 @@ import { NOTHING_TO_CARRY } from './carry-over-text.js';
 import { createCards } from './cards.js';
 import { createChat, loadChosen, saveChosen } from './chat.js';
 import { chatSessionOf, isBusy, toggleChosen } from './chat-text.js';
-import { createAnswerPanel } from './answer.js';
+import { createAnswerPanel, inXterm } from './answer.js';
 import { createComposer } from './composer.js';
 import { createConnection, TEXTS } from './connection.js';
 import { createEditor } from './edit.js';
@@ -447,10 +447,11 @@ const chat = createChat(dom.chat, {
   openLink: (url) => viewDeps.openLink(url),
 });
 /**
- * The answer panel above the composer (web/answer.js): a held permission request or question of
- * the session, answered by `act answer`.
+ * The answer panel (web/answer.js): a held permission request or question of the session,
+ * answered by `act answer`, above the composer or over the terminal.
  */
-const answerPanel = createAnswerPanel(dom.chat, {
+const answerPlaces = { chat: dom.chat, terminal: dom.terminal, cover: byId('answer-cover') };
+const answerPanel = createAnswerPanel(answerPlaces, {
   answer: (session, prompt, decision) => act({ kind: 'answer', session, prompt, decision }),
   lost: ACTION_LOST,
 });
@@ -2768,6 +2769,7 @@ function shellLaidOut(mode, before) {
     const flip = {
       fromSession:
         dom.terminal.contains(at) ||
+        answerPlaces.cover.contains(at) ||
         // Already blurred by the hiding: the zone's side says where it was.
         ((at === null || at === document.body) &&
           state.zone === 'terminal' &&
@@ -3011,8 +3013,7 @@ function render() {
   const shellState = headerShell(pane);
   const chatId = chatSessionOf(pane);
   const chatView = chatId === null ? null : state.chosen.includes(chatId) ? 'chat' : 'terminal';
-  const prompt =
-    chatView === 'chat' && chatId !== null ? (state.prompts.get(chatId) ?? null) : null;
+  const prompt = chatId === null ? null : (state.prompts.get(chatId) ?? null);
   const key = JSON.stringify(
     pane.kind === 'new'
       ? ['new']
@@ -3044,7 +3045,7 @@ function render() {
   }
   markFocusZone();
   chat.show(chatView === 'chat' ? chatId : null, chatView === 'chat' && isBusy(paneRow));
-  answerPanel.show(chatView === 'chat' ? chatId : null, prompt);
+  answerPanel.show(chatId, prompt, chatView === 'chat' ? 'chat' : 'terminal');
   composer.show(
     chatView === 'chat' ? chatId : null,
     pane,
@@ -3268,6 +3269,13 @@ document.addEventListener('focusin', (event) => {
   if (dom.shell.contains(target)) {
     state.shellSide = 'shell';
   } else if (dom.terminal.contains(target)) {
+    state.shellSide = 'session';
+    // Whatever gave the covered terminal the keyboard: its keys would answer a dialog nobody sees.
+    // The find bar, in the same root, keeps it.
+    if (inXterm(target) && answerPanel.focusOverTerminal()) {
+      return;
+    }
+  } else if (answerPlaces.cover.contains(target)) {
     state.shellSide = 'session';
   }
   if (dom.listZone.contains(target) && state.zone !== 'list') {

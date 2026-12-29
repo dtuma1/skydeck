@@ -32,6 +32,8 @@ function hookCommandOf(file: string): string {
   return group.hooks[0].command;
 }
 
+const NO_VIEW = { t: 'view', filter: '', unfolded: [], showDone: false, selected: null } as const;
+
 const filesUnder = (dir: string): string[] =>
   readdirSync(dir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
@@ -74,10 +76,8 @@ test(
       tool_input: { command: 'ls -a', description: 'List the files' },
       permission_suggestions: [],
     };
-    const unshown = await runHook(command, body);
-    assert.deepEqual(unshown, { code: 0, stdout: '{}\n' }, 'no page shows the chat');
-    page.send({ t: 'chat-watch', chats: [{ session: S1, agent: null }] });
-    await page.next('chat', 'the chat is watched', WAIT_MS);
+    const unshown = await runHook(command, { ...body, agent_id: 'sub1' });
+    assert.deepEqual(unshown, { code: 0, stdout: '{}\n' }, 'a subagent of a session not selected');
 
     const answered = runHook(command, body);
     const shown = await page.next('prompt', 'the prompt', WAIT_MS);
@@ -118,13 +118,26 @@ test(
     const again = runHook(command, body);
     const toLate = await late.next('prompt', 'the prompt to a page that connects later', WAIT_MS);
     assert.equal(toLate.prompt?.kind, 'permission');
-    page.send({ t: 'chat-watch', chats: [] });
-    assert.deepEqual(JSON.parse((await again).stdout), {}, 'released once no page shows the chat');
+    assert.ok(toLate.prompt !== null);
+    await late.act({
+      kind: 'answer',
+      session: S1,
+      prompt: toLate.prompt.id,
+      decision: { kind: 'terminal' },
+    });
+    assert.deepEqual(JSON.parse((await again).stdout), {}, 'left to the terminal');
     const left = await late.next('prompt', 'the prompt gone', WAIT_MS);
     assert.deepEqual(left, { t: 'prompt', session: S1, prompt: null });
 
-    page.send({ t: 'chat-watch', chats: [{ session: S1, agent: null }] });
-    await page.next('chat', 'the chat is watched again', WAIT_MS);
+    late.send({ ...NO_VIEW, selected: S1 });
+    await late.next('list', 'the list of the view', WAIT_MS);
+    const ofSubagent = runHook(command, { ...body, agent_id: 'sub1' });
+    const asked = await late.next('prompt', 'the subagent’s prompt', WAIT_MS);
+    assert.equal(asked.prompt?.agent, 'sub1');
+    late.send(NO_VIEW);
+    assert.deepEqual(JSON.parse((await ofSubagent).stdout), {}, 'released once not selected');
+    await late.next('prompt', 'the subagent’s prompt gone', WAIT_MS);
+
     const atStop = runHook(command, body);
     await late.next('prompt', 'held again', WAIT_MS);
     await started.server.stop('test');
@@ -144,7 +157,7 @@ test(
 );
 
 test(
-  'a held request is answered {} once the page that showed its chat closes, and once its own terminal ends',
+  'a held request is answered {} once its own terminal ends, and once the last page closes',
   { timeout: 90_000 },
   async (t) => {
     const d = serverSandbox(t);
@@ -186,21 +199,6 @@ test(
           return { id: shown.prompt.id, reply };
       }
     };
-    const watch = async (watcher: typeof page, sessions: string[]): Promise<void> => {
-      watcher.send({
-        t: 'chat-watch',
-        chats: sessions.map((session) => ({ session, agent: null })),
-      });
-      await watcher.next('chat', 'the chat is watched', WAIT_MS);
-    };
-
-    await watch(page, [S1]);
-    const first = await held(S1);
-    await page.close();
-    const closed = await within(first.reply, 'the reply after the page closed', 8000);
-    assert.deepEqual(closed, { code: 0, stdout: '{}\n' });
-
-    await watch(late, [S1, S2]);
     const other = await held(S2);
     const second = await held(S1);
     late.send({ t: 'input', term: terms.get(S1)!, data: '/exit\r' });
@@ -222,5 +220,11 @@ test(
       JSON.parse((await other.reply).stdout).hookSpecificOutput.decision.behavior,
       'deny',
     );
+
+    const last = await held(S2);
+    await page.close();
+    await late.close();
+    const closed = await within(last.reply, 'the reply after the last page closed', 8000);
+    assert.deepEqual(closed, { code: 0, stdout: '{}\n' });
   },
 );

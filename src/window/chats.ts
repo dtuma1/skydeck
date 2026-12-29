@@ -41,8 +41,6 @@ export interface ChatsDeps {
   files: Files;
   store: Pick<Store, 'transcripts'>;
   log: (line: string) => void;
-  /** No page watches the session's main chat any more. Must not throw. */
-  unwatched?: (session: string) => void;
 }
 
 export interface Chats {
@@ -200,9 +198,7 @@ export function createChats(deps: ChatsDeps): Chats {
     const w = watched.get(key);
     if (w === undefined) return;
     w.pages.delete(page);
-    if (w.pages.size > 0) return;
-    watched.delete(key);
-    if (w.ref.agent === null) deps.unwatched?.(w.ref.session);
+    if (w.pages.size === 0) watched.delete(key);
   };
 
   return {

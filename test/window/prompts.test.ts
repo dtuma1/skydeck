@@ -116,8 +116,11 @@ function rig(): Rig {
 }
 
 const looks =
-  (status: string | null, running = true): ((session: string) => SessionLook) =>
-  () => ({ status, running });
+  (
+    status: string | null,
+    place: Partial<Omit<SessionLook, 'status'>> = {},
+  ): ((session: string) => SessionLook) =>
+  () => ({ status, running: true, open: true, selected: true, ...place });
 
 const allowed = (decision: Record<string, unknown>): HookReply => ({
   hookSpecificOutput: { hookEventName: 'PermissionRequest', decision },
@@ -371,22 +374,30 @@ describe('the releases with {}', () => {
     const r = rig();
     r.hold(BASH, 'main');
     r.hold({ ...BASH, agent: 'sub1' }, 'sub');
-    r.prompts.look(looks('waiting', false));
+    r.prompts.look(looks('waiting', { running: false }));
     assert.deepEqual(r.replies.get('main'), [{}]);
     assert.deepEqual(r.replies.get('sub'), [{}]);
     assert.ok(r.logs.some((line) => line.endsWith('(terminal)')));
   });
 
-  test('no page shows the session’s chat any more: its requests go back to the terminal', () => {
+  test('another session selected: a subagent’s request goes to the terminal, the main agent’s stays', () => {
+    const r = rig();
+    const main = r.hold(BASH, 'main');
+    r.hold({ ...BASH, agent: 'sub1' }, 'sub');
+    r.prompts.look(looks('waiting', { selected: false }));
+    assert.deepEqual(r.replies.get('main'), []);
+    assert.deepEqual(r.replies.get('sub'), [{}]);
+    assert.equal(r.prompts.current(S1)?.id, main);
+  });
+
+  test('no page is open any more: every request goes back to the terminal', () => {
     const r = rig();
     r.hold(BASH, 'main');
     r.hold({ ...BASH, agent: 'sub1' }, 'sub');
-    r.hold({ ...BASH, session: S2 }, 'other');
-    r.prompts.unwatched(S1);
+    r.prompts.look(looks('waiting', { open: false, selected: false }));
     assert.deepEqual(r.replies.get('main'), [{}]);
     assert.deepEqual(r.replies.get('sub'), [{}]);
-    assert.deepEqual(r.replies.get('other'), []);
-    assert.deepEqual(r.prompts.sessions(), [S2]);
+    assert.deepEqual(r.prompts.sessions(), []);
     assert.ok(r.logs.some((line) => line.endsWith('(unwatched)')));
   });
 
