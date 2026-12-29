@@ -668,6 +668,59 @@ test('the answer panel above the composer', async (t) => {
     assert.equal(await option(l, /Red/).isChecked(), true);
   });
 
+  await t.test('a pause between two words, or an erased digit, approves nothing', async (t) => {
+    const l = await world(t, chromium);
+    await showTerminal(l, S1);
+    await l.page.locator('#terminal').click();
+    l.prompt(S1, BASH);
+    await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+    await settled(l);
+    await l.page.keyboard.type('2 files', { delay: 40 });
+    await settled(l);
+    await l.page.keyboard.type(' please', { delay: 40 });
+    await settled(l);
+    await l.page.keyboard.press('Enter');
+    await l.page.keyboard.press('2');
+    await l.page.keyboard.press('Backspace');
+    await settled(l);
+    await l.page.keyboard.press('Enter');
+    await sleep(200);
+    assert.deepEqual(answers(l), []);
+  });
+
+  await t.test(
+    'two digits and a Space in a question with several picks answer nothing',
+    async (t) => {
+      const l = await world(t, chromium);
+      await showChat(l, S1);
+      await l.page.locator('#chat .chat-scroll').focus();
+      assert.ok(ASK.kind === 'question');
+      l.prompt(S1, { ...ASK, questions: ASK.questions.slice(1) });
+      await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+      await settled(l);
+      await l.page.keyboard.type('12 files please', { delay: 40 });
+      await settled(l);
+      await l.page.keyboard.press('Enter');
+      await sleep(200);
+      assert.deepEqual(answers(l), []);
+      assert.equal(await panel(l).locator('.answer-pick:checked').count(), 0);
+    },
+  );
+
+  await t.test('Tab goes on to No while the panel holds back its answers', async (t) => {
+    const l = await world(t, chromium);
+    await showChat(l, S1);
+    await l.page.locator('#chat .chat-scroll').focus();
+    l.prompt(S1, BASH);
+    await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+    const seen: (string | null)[] = [];
+    for (let i = 0; i < 6; i++) {
+      await l.page.keyboard.press('Tab');
+      seen.push(await l.page.evaluate(() => document.activeElement?.textContent ?? null));
+    }
+    assert.ok(seen.includes('No'), JSON.stringify(seen));
+  });
+
   await t.test('a stray key on a button keeps the keyboard in the panel', async (t) => {
     const l = await world(t, chromium);
     await showChat(l, S1);

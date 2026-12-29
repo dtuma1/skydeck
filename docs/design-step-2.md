@@ -4886,7 +4886,7 @@ nothing; `ls` is unchanged.
   composer too) or the session's terminal has the keyboard, the keyboard goes to the panel itself, never to a button, so a key
   already held answers nothing; Yes, Submit, the options and the panel's keys stay off until 500 ms
   pass without a key, also against a click meant for the prompt it replaced. A key the panel has
-  no use for (a letter) starts the 500 ms again and takes back what digits picked, so text typed for Claude answers nothing. While the panel has the keyboard
+  no use for (a letter, Backspace) starts the 500 ms again and takes back what digits picked. Named limit (the fork owner's choice of 29-12-2026: Enter sends, as in agent-sesh-manager, not Ctrl+Enter): text, a pause of 500 ms, then a digit alone and Enter still answers. While the panel has the keyboard
   the page's keys leave it alone. For the
   main agent Claude Code's own dialog stays in the terminal; an answer there releases the panel
   (8.2.10). Answer in the terminal takes the panel away and leaves the request to that dialog.

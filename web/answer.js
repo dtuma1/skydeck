@@ -116,12 +116,6 @@ export function createAnswerPanel(places, deps) {
       clearTimeout(settleTimer);
     }
     settling = true;
-    if (
-      document.activeElement instanceof HTMLButtonElement &&
-      host.contains(document.activeElement)
-    ) {
-      host.focus();
-    }
     settleTimer = setTimeout(() => {
       settleTimer = null;
       settling = false;
@@ -341,12 +335,17 @@ export function createAnswerPanel(places, deps) {
     const inField = target.matches('.answer-other, .answer-note');
     const chord = event.ctrlKey || event.altKey || event.metaKey;
     const digit = slotOf(event);
-    const presses = event.key === ' ' && target.matches('.answer-pick, .answer-code, button');
-    const stray = event.key.length === 1 && !chord && digit === null && !presses;
+    const presses =
+      event.key === ' ' &&
+      undoDigits === null &&
+      target.matches('.answer-pick, .answer-code, button');
+    const erases = event.key === 'Backspace' || event.key === 'Delete';
+    const stray = (event.key.length === 1 || erases) && !chord && digit === null && !presses;
     if (!inField && (settling || stray)) {
       if (stray) {
         undoDigits?.();
         undoDigits = null;
+        host.focus();
       }
       settle();
       if (!chord && (event.key.length === 1 || event.key === 'Enter' || event.key === 'Escape')) {
