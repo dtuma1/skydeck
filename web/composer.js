@@ -112,10 +112,14 @@ export function createComposer(root, deps) {
       }
     },
     failed: (of, line) => {
-      say(of, line);
+      fail(of, line);
     },
     removed: () => {
-      box.focus();
+      if (box.disabled) {
+        deps.escape();
+      } else {
+        box.focus();
+      }
     },
   });
   frame.append(files.row, box, bar);
@@ -135,6 +139,8 @@ export function createComposer(root, deps) {
   const modelBusy = new Set();
   /** @type {Map<string, string>} */
   const notes = new Map();
+  /** Why files were not attached, by session, until the next key or files. @type {Map<string, string[]>} */
+  const failures = new Map();
   /** @type {Map<string, import('./composer-text.js').Picked>} */
   const picked = new Map();
   let session = /** @type {string | null} */ (null);
@@ -184,8 +190,8 @@ export function createComposer(root, deps) {
    * @param {string} of
    * @param {string} line
    */
-  function say(of, line) {
-    notes.set(of, line);
+  function fail(of, line) {
+    failures.set(of, [...(failures.get(of) ?? []), line]);
     if (of === session) {
       paint();
     }
@@ -208,17 +214,20 @@ export function createComposer(root, deps) {
       return;
     }
     notes.delete(session);
-    files.add(session, brought.files);
+    failures.delete(session);
     if (brought.folder) {
-      notes.set(session, COMPOSER_TEXTS.folder);
+      fail(session, COMPOSER_TEXTS.folder);
     }
+    files.add(session, brought.files);
     paint();
     box.focus();
   }
 
   function paint() {
     const busy = session !== null && sending.has(session);
-    const error = session === null ? null : (notes.get(session) ?? null);
+    const errors =
+      session === null ? [] : [notes.get(session) ?? [], failures.get(session) ?? []].flat();
+    const error = errors.length === 0 ? null : errors.join(' ');
     const line = busy ? COMPOSER_TEXTS.sending : (error ?? mode?.reason ?? null);
     note.hidden = line === null;
     note.textContent = line ?? '';
@@ -452,12 +461,16 @@ export function createComposer(root, deps) {
     }
     drafts.set(session, box.value);
     send.disabled = !sendable();
-    if (notes.has(session) && !sending.has(session)) {
+    if ((notes.has(session) || failures.has(session)) && !sending.has(session)) {
       notes.delete(session);
+      failures.delete(session);
       paint();
     }
   });
   root.addEventListener('paste', (event) => {
+    if (event.clipboardData?.types.includes('text/plain') === true) {
+      return;
+    }
     const brought = filesOf(event.clipboardData);
     if (brought.files.length > 0 || brought.folder) {
       event.preventDefault();

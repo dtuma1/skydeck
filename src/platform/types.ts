@@ -78,7 +78,8 @@ export interface Files {
    * when it cannot be written, and then leaves nothing behind.
    */
   createTempBeside(path: string, text: string, mode: number): string;
-  /** Writes `bytes` to a new file with exactly `mode`; throws when `path` exists. */
+  /** Writes `bytes` to a new file with exactly `mode`; throws when `path` exists.
+   *  A write that fails leaves no file. */
   writeNewBytes(path: string, bytes: Uint8Array, mode: number): void;
   /** mkdir -p; `mode` applies to directories it creates. */
   mkdirp(path: string, mode?: number): void;

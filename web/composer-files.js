@@ -5,12 +5,12 @@ import { icon } from './composer-icons.js';
 /** @typedef {{ key: number, name: string, size: number, path: string | null }} Attached a null path: on its way */
 
 /**
- * The files a paste or a drop brings: none for one with text, and `folder` for a folder in it.
+ * The files a paste or a drop brings, and `folder` for a folder in it.
  * @param {DataTransfer | null} data
  * @returns {{ files: File[], folder: boolean }}
  */
 export function filesOf(data) {
-  if (data === null || data.types.includes('text/plain')) {
+  if (data === null) {
     return { files: [], folder: false };
   }
   /** @type {File[]} */
@@ -48,7 +48,8 @@ export function createFiles(deps) {
   /** @type {Map<string, Attached[]>} */
   const held = new Map();
   let keys = 0;
-  let drawn = '';
+  /** @type {Map<number, ReturnType<typeof chipOf>>} */
+  let chips = new Map();
 
   /** @param {string} session */
   const of = (session) => held.get(session) ?? [];
@@ -76,6 +77,33 @@ export function createFiles(deps) {
       of(session).filter((one) => one.key !== key),
     );
   };
+
+  /**
+   * @param {string} session
+   * @param {Attached} one
+   */
+  function chipOf(session, one) {
+    const chip = document.createElement('span');
+    chip.className = 'composer-file';
+    const name = document.createElement('span');
+    name.className = 'composer-file-name';
+    name.textContent = one.name;
+    name.title = one.name;
+    const size = document.createElement('span');
+    size.className = 'composer-file-size';
+    const off = document.createElement('button');
+    off.type = 'button';
+    off.className = 'composer-file-remove';
+    off.setAttribute('aria-label', `Remove ${one.name}`);
+    off.title = 'Remove';
+    off.appendChild(icon('close'));
+    off.addEventListener('click', () => {
+      remove(session, one.key);
+      deps.removed();
+    });
+    chip.append(name, size, off);
+    return { chip, size, off };
+  }
 
   return {
     row,
@@ -124,41 +152,27 @@ export function createFiles(deps) {
      */
     paint(session, locked) {
       const files = session === null ? [] : of(session);
-      const now = JSON.stringify([session, locked, files]);
-      if (now === drawn) {
-        return;
-      }
-      drawn = now;
       row.hidden = files.length === 0;
-      row.replaceChildren(
-        ...files.map((one) => {
-          const chip = document.createElement('span');
-          chip.className = 'composer-file';
-          chip.toggleAttribute('aria-busy', one.path === null);
-          const name = document.createElement('span');
-          name.className = 'composer-file-name';
-          name.textContent = one.name;
-          name.title = one.name;
-          const size = document.createElement('span');
-          size.className = 'composer-file-size';
-          size.textContent = one.path === null ? COMPOSER_TEXTS.attaching : fileSize(one.size);
-          const off = document.createElement('button');
-          off.type = 'button';
-          off.className = 'composer-file-remove';
-          off.disabled = locked;
-          off.setAttribute('aria-label', `Remove ${one.name}`);
-          off.title = 'Remove';
-          off.appendChild(icon('close'));
-          off.addEventListener('click', () => {
-            if (session !== null) {
-              remove(session, one.key);
-              deps.removed();
-            }
-          });
-          chip.append(name, size, off);
-          return chip;
-        }),
-      );
+      /** @type {typeof chips} */
+      const next = new Map();
+      for (const one of files) {
+        const part = chips.get(one.key) ?? chipOf(session ?? '', one);
+        part.chip.toggleAttribute('aria-busy', one.path === null);
+        part.size.textContent = one.path === null ? COMPOSER_TEXTS.attaching : fileSize(one.size);
+        part.off.disabled = locked;
+        next.set(one.key, part);
+      }
+      for (const [key, part] of chips) {
+        if (!next.has(key)) {
+          part.chip.remove();
+        }
+      }
+      for (const [key, part] of next) {
+        if (!chips.has(key)) {
+          row.appendChild(part.chip);
+        }
+      }
+      chips = next;
     },
   };
 }

@@ -24,10 +24,11 @@ function setup(t: TestContext) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const timers = new Set<{ ms: number; fire: () => void }>();
   let ids = 0;
+  let ahead = 0n;
   const uploads = createUploads({
     files: realPlatform().files,
     clock: {
-      nowNs: () => BigInt(Date.now()) * 1_000_000n,
+      nowNs: () => BigInt(Date.now()) * 1_000_000n + ahead,
       after(ms, fire) {
         const timer = { ms, fire };
         timers.add(timer);
@@ -36,8 +37,12 @@ function setup(t: TestContext) {
     },
     dir: join(dir, 'attachments'),
     id: () => (++ids).toString(16).padStart(16, '0'),
+    log: () => assert.fail('nothing goes wrong'),
   });
-  return { uploads, timers };
+  const later = (ms: number): void => {
+    ahead += BigInt(ms) * 1_000_000n;
+  };
+  return { uploads, timers, later };
 }
 
 const part = (bytes: Uint8Array | string, over: Partial<AttachPart> = {}): AttachPart => {
@@ -107,13 +112,16 @@ describe('the files the composer attaches (S2 8.2.3 attach)', () => {
   });
 
   test('the sweep removes files older than seven days and keeps the others', (t) => {
-    const { uploads } = setup(t);
+    const { uploads, later } = setup(t);
     uploads.sweep();
     const old = uploads.part(PAGE, part('old'));
     const fresh = uploads.part(PAGE, part('new'));
     assert.ok(old.ok && old.path !== null && fresh.ok && fresh.path !== null);
     const then = Date.now() / 1000 - 8 * DAY_S;
     utimesSync(dirname(old.path), then, then);
+    uploads.sweep();
+    assert.equal(existsSync(old.path), true, 'swept less than an hour ago');
+    later(60 * 60 * 1000);
     uploads.sweep();
     assert.equal(existsSync(dirname(old.path)), false);
     assert.equal(existsSync(fresh.path), true);

@@ -163,4 +163,20 @@ test('files pasted into or dropped on the chat', async (t) => {
     assert.equal(await bring('paste', [{ name: 'cell.png', size: 1 }], 'cell'), false);
     assert.equal(w.acts().length, acts);
   });
+
+  await t.test('each of two refused files is named, and a drop with text attaches', async () => {
+    await bring(
+      'drop',
+      [
+        { name: 'd.zip', size: 1 },
+        { name: 'e.zip', size: 1 },
+      ],
+      'd.zip',
+    );
+    w.answer(await w.act(++acts), { ok: false, error: 'no' });
+    w.answer(await w.act(++acts), { ok: false, error: 'no' });
+    await until(async () => (await note.textContent()) === 'd.zip: no. e.zip: no.', 'both named');
+    await box.press('x');
+    assert.equal(await note.isVisible(), false);
+  });
 });

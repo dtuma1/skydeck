@@ -334,8 +334,16 @@ function realFiles(): Files {
       }
     },
     writeNewBytes(path, bytes, mode) {
-      writeFileSync(path, bytes, { flag: 'wx', mode });
-      chmodSync(path, mode);
+      const fd = openSync(path, 'wx', mode);
+      try {
+        fchmodSync(fd, mode);
+        writeFileSync(fd, bytes);
+      } catch (error) {
+        unlinkIfThere(path);
+        throw error;
+      } finally {
+        closeSync(fd);
+      }
     },
     mkdirp(path, mode) {
       mkdirSync(path, { recursive: true, mode });

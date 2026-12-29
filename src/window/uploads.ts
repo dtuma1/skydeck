@@ -17,6 +17,7 @@ export const MAX_HELD = 4;
 export const IDLE_MS = 60_000;
 export const KEEP_DAYS = 7;
 const KEEP_NS = BigInt(KEEP_DAYS * 24 * 60 * 60) * NS_PER_SECOND;
+const SWEEP_EVERY_NS = BigInt(60 * 60) * NS_PER_SECOND;
 const FOLDER = /^[0-9a-f]{16}$/;
 const NAME_LIMIT = 100;
 
@@ -40,12 +41,13 @@ export interface UploadsDeps {
   dir: string;
   /** A new folder's name: 16 hexadecimal digits. */
   id: () => string;
+  log: (line: string) => void;
 }
 
 export interface Uploads {
   /** Takes the next part of a file of the page `windowId`. Throws when it cannot be saved. */
   part(windowId: string, part: AttachPart): AttachOutcome;
-  /** Removes the files kept longer than `KEEP_DAYS`. */
+  /** Removes the files kept longer than `KEEP_DAYS`, at most once an hour. Never throws. */
   sweep(): void;
 }
 
@@ -80,14 +82,30 @@ export function createUploads(deps: UploadsDeps): Uploads {
     held.delete(key);
   };
 
-  function sweep(): void {
-    const before = clock.nowNs() - KEEP_NS;
-    for (const name of files.list(dir)) {
-      if (!FOLDER.test(name)) continue;
-      const path = join(dir, name);
-      const info = files.lstat(path);
-      if (info?.kind === 'dir' && info.mtimeNs < before) files.removeTree(path);
+  let swept: bigint | null = null;
+
+  function attempt(job: () => void): void {
+    try {
+      job();
+    } catch {
+      deps.log('attachments: old files were not removed');
     }
+  }
+
+  function sweep(): void {
+    const now = clock.nowNs();
+    if (swept !== null && now >= swept && now - swept < SWEEP_EVERY_NS) return;
+    swept = now;
+    attempt(() => {
+      for (const name of files.list(dir)) {
+        if (!FOLDER.test(name)) continue;
+        attempt(() => {
+          const path = join(dir, name);
+          const info = files.lstat(path);
+          if (info?.kind === 'dir' && info.mtimeNs < now - KEEP_NS) files.removeTree(path);
+        });
+      }
+    });
   }
 
   function save(name: string, bytes: Uint8Array): string {

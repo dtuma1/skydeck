@@ -103,6 +103,14 @@ const EVERYTHING: Record<string, { spec: Spec; entries: Record<string, Maker> }>
       // Issue #205: the window's light or dark, and the temporary of its write.
       theme: file('theme'),
       '.theme.<hex>.tmp': file('.theme.0123456789ab.tmp'),
+      'permission-hook.json': file('permission-hook.json'),
+      '.permission-hook.json.<hex>.tmp': file('.permission-hook.json.0123456789ab.tmp'),
+      'hook-settings/<term>.json': file('hook-settings/aaaaaaaaaaaa.json'),
+      'hook-settings/<term>.flag': file('hook-settings/aaaaaaaaaaaa.flag'),
+      'hook-settings/.<term>.json.<hex>.tmp': file(
+        'hook-settings/.aaaaaaaaaaaa.json.0123456789ab.tmp',
+      ),
+      'attachments/<id>/<name>': file('attachments/0123456789abcdef/shot-1.png'),
       'run-<store id>/server.json': file(`run-${STORE_ID}/server.json`),
       'run-<store id>/terms/<id>.sock': socket(`run-${STORE_ID}/terms/aaaaaaaaaaaa.sock`),
     },

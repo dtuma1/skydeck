@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { ATTACH_PART, MAX_ATTACHMENT } from '../../src/window/protocol.ts';
+import { MAX_FILE, PART_BYTES } from '../../web/upload.js';
 import { fileSize, splitFiles, withFiles } from '../../web/composer-text.js';
 
 const DIR = '/h/.local/state/skydeck/attachments/0123456789abcdef';
@@ -19,6 +21,10 @@ test('files alone make a prompt; a folder with a space is quoted', () => {
 
 test('a mention the user typed stays in the text', () => {
   assert.deepEqual(splitFiles('see\n@/w/src/a.ts'), { text: 'see\n@/w/src/a.ts', files: [] });
+});
+
+test("the page's limits are the server's", () => {
+  assert.deepEqual([PART_BYTES, MAX_FILE], [ATTACH_PART, MAX_ATTACHMENT]);
 });
 
 test('sizes', () => {
