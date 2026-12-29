@@ -721,6 +721,32 @@ test('the answer panel above the composer', async (t) => {
     assert.ok(seen.includes('No'), JSON.stringify(seen));
   });
 
+  await t.test('a digit, then Tab and Space: the next option, and Yes', async (t) => {
+    const l = await world(t, chromium);
+    await showChat(l, S1);
+    await l.page.locator('#chat .chat-scroll').focus();
+    assert.ok(ASK.kind === 'question');
+    l.prompt(S1, { ...ASK, questions: ASK.questions.slice(1) });
+    await panel(l).waitFor({ timeout: PAGE_WAIT_MS });
+    await settled(l);
+    for (const key of ['1', 'Tab', 'Space']) await l.page.keyboard.press(key);
+    assert.equal(await panel(l).locator('.answer-pick:checked').count(), 2);
+
+    l.prompt(S1, BASH);
+    await option(l, /^1\. Yes/).waitFor();
+    await settled(l);
+    await l.page.keyboard.press('1');
+    await yes(l).focus();
+    await l.page.keyboard.press('Space');
+    assert.deepEqual((await nthAnswer(l, 1))['decision'], { kind: 'allow' });
+
+    l.prompt(S1, { ...BASH, id: '00000000000000c3' });
+    await until(async () => !(await option(l, /^1\. Yes/).isChecked()), 'the next prompt');
+    await settled(l);
+    for (const key of ['2', 'Control+Backspace']) await l.page.keyboard.press(key);
+    assert.equal(await panel(l).locator('.answer-pick:checked').count(), 0);
+  });
+
   await t.test('a stray key on a button keeps the keyboard in the panel', async (t) => {
     const l = await world(t, chromium);
     await showChat(l, S1);

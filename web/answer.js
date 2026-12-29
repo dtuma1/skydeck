@@ -98,6 +98,8 @@ export function createAnswerPanel(places, deps) {
   let syncs = [];
   /** @type {(() => void) | null} */
   let undoDigits = null;
+  /** @type {HTMLInputElement | null} */
+  let digitPick = null;
   /** @type {ReturnType<typeof setTimeout> | null} */
   let settleTimer = null;
 
@@ -337,10 +339,10 @@ export function createAnswerPanel(places, deps) {
     const digit = slotOf(event);
     const presses =
       event.key === ' ' &&
-      undoDigits === null &&
+      (undoDigits === null || target !== digitPick) &&
       target.matches('.answer-pick, .answer-code, button');
     const erases = event.key === 'Backspace' || event.key === 'Delete';
-    const stray = (event.key.length === 1 || erases) && !chord && digit === null && !presses;
+    const stray = ((event.key.length === 1 && !chord) || erases) && digit === null && !presses;
     if (!inField && (settling || stray)) {
       if (stray) {
         undoDigits?.();
@@ -385,6 +387,7 @@ export function createAnswerPanel(places, deps) {
       input.focus();
       input.click();
       undoDigits = undo;
+      digitPick = input;
     }
   });
 
