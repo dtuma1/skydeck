@@ -363,7 +363,7 @@ function isBrowserRefresh(e) {
  * @param {KeyLike} e
  * @returns {number | null}
  */
-function slotOf(e) {
+export function slotOf(e) {
   if (/^[0-9]$/.test(e.key)) {
     return e.key === '0' ? null : Number(e.key);
   }

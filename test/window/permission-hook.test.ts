@@ -235,7 +235,7 @@ interface Route {
 /** hookRoute on a socket in a 0700 directory of the sandbox, as server.sock is. */
 async function route(
   t: TestContext,
-  answerable: (session: string) => boolean = (session) => session === S1,
+  answerable: (session: string, agent: string | null) => boolean = (session) => session === S1,
 ): Promise<Route> {
   const { sandbox } = testPlatform(t);
   const clock = fakeClock(T0);
@@ -393,7 +393,7 @@ describe('POST /hook/permission', () => {
   });
 
   test(
-    'a session the window cannot answer (no terminal, or no page shows its chat) is answered {} at once',
+    'a session the window cannot answer (no terminal, or no page for it) is answered {} at once',
     LIMIT,
     async (t) => {
       let shown = false;
@@ -405,7 +405,20 @@ describe('POST /hook/permission', () => {
       assert.deepEqual(r.held, []);
       shown = true;
       post(r.socket, { body: hookBody() });
-      await until(() => r.prompts.current(S1) !== null, 'held once its chat is shown');
+      await until(() => r.prompts.current(S1) !== null, 'held once a page can answer');
+    },
+  );
+
+  test(
+    'the route asks for the request’s agent: a subagent’s can be refused alone',
+    LIMIT,
+    async (t) => {
+      const r = await route(t, (session, agent) => session === S1 && agent === null);
+      const got = await post(r.socket, { body: hookBody({ agent_id: 'sub1' }) }).status;
+      assert.deepEqual([got.status, got.body], [200, '{}']);
+      assert.deepEqual(r.held, []);
+      post(r.socket, { body: hookBody() });
+      await until(() => r.prompts.current(S1) !== null, 'the main agent’s is held');
     },
   );
 

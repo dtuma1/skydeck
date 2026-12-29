@@ -250,7 +250,7 @@ Added to design 11:
 | `web/keys.js` | The key table (12.9) and the terminal key mapping (9.1), as pure functions. | — |
 | `web/chat.js`, `web/chat-text.js`, `web/chat-feed.js`, `web/markdown.js`, `web/markdown-view.js` | The fork's chat view (12.6, docs/plans/chat-view.md): the panel and its rows (`chat.js`), its words, grouping, tool states, the switch's rule and what is kept in `localStorage` (`chat-text.js`, pure), the merge of the server's `chat` messages by epoch, version and id (`chat-feed.js`, pure), and a message's Markdown as blocks (`markdown.js`, pure) and as DOM made with `createElement` and `textContent` only (`markdown-view.js`). The page draws what the server sends and decides nothing of the conversation. | `chat.js`: the other four; `chat-text.js`: `pane.js`'s types; `chat-feed.js`: types only |
 | `web/composer.js`, `web/composer-text.js` | The fork's composer (12.6): the box under the chat (`composer.js`), and its rules as pure functions (`composer-text.js`): the mode (on, or off with its reason) for a pane, the send key, the text as sent, the drafts of the sessions in memory, the line a send's result gives, and which sends the transcript still lacks (by the chat's version at the send, and the session's busy state). | `composer.js`: `composer-text.js`; `composer-text.js`: `pane.js`'s types |
-| `web/answer.js`, `web/answer-text.js` | The fork's answer panel (12.6): the panel over the composer (`answer.js`), and its words, the draft of the answers and the decision it sends as pure functions (`answer-text.js`). The page draws the server's `prompt` and sends one act; it decides nothing. | `answer.js`: `answer-text.js` |
+| `web/answer.js`, `web/answer-text.js` | The fork's answer panel (12.6): the panel over the composer or the terminal (`answer.js`), and its words, the draft of the answers and the decision it sends as pure functions (`answer-text.js`). The page draws the server's `prompt` and sends one act; it decides nothing. | `answer.js`: `answer-text.js` |
 | `web/carry-over.js`, `web/carry-over-text.js` | Follow-up F40 (12.6, 12.9): the bar that offers to carry fields over after `/clear`, and its words as pure functions. The page draws the server's offer and sends one act; it decides nothing. | `web/carry-over.js`: `web/carry-over-text.js` only |
 | `web/update.js`, `web/update-text.js` | Follow-up F38 (12.1, 12.13, 16.5): the dialog of `Update available`, and its words and the lines of the settings screen's group Updates as pure functions. They put the server's texts into sentences and decide nothing. | `web/format.js` |
 | `web/env-hint-text.js` | Issue #234 (5.2, 12.1): the words of the bar of a changed startup file, as parts (the file and the command as code), with the time as `dateTime` writes it. It puts the server's texts into a sentence and decides nothing. | `web/banner-text.js` |
@@ -2574,7 +2574,7 @@ held request.
   offered only when every suggestion is of a kind the panel describes exactly (`addRules` with
   `allow`, `deny` or `ask` and named tools, `addDirectories`, `setMode` to a known mode, each to a
   known destination); any other kind (`replaceRules`, `removeRules`, `removeDirectories`, …)
-  leaves only Allow and Deny;
+  leaves only Yes and No;
 - Deny: `{ "behavior": "deny", "message": "The user denied this tool call", "interrupt": true }`
   (Claude Code shows `Interrupted`, not the message);
 - the answers of an AskUserQuestion: `{ "behavior": "allow", "updatedInput": { …the tool's input,
@@ -4861,8 +4861,9 @@ nothing; `ls` is unchanged.
   variables only.
 - **The answer panel** (the fork, unit 4), shown while the session asks something through the hook
   (8.2.10): in the chat view between the chat and the composer, in the terminal view over the lower
-  part of the terminal (`#answer-cover`, at least 340 px high and as wide as the terminal, so that
-  it hides Claude Code's own dialog). It takes no room of the terminal, whose size stays, and it is
+  part of the terminal (`#answer-cover`, at least 340 px high, never higher than the terminal, and
+  as wide, so that it hides Claude Code's own dialog). While it covers the terminal the keyboard
+  never goes there: whatever gives it to the terminal, the panel takes it. It takes no room of the terminal, whose size stays, and it is
   not laid out while a shell's panel fills the area. A prompt that came while another session
   showed is there when its session is selected. Its title is
   `Allow <tool>?` for a permission, with the command, file or address the tool acts on in a code
@@ -4883,8 +4884,9 @@ nothing; `ls` is unchanged.
   the answer. Look at the terminal.`. What is picked or typed is kept in memory per prompt while
   the page is open, never in `localStorage`. When a new prompt comes while the chat (the
   composer too) or the session's terminal has the keyboard, the keyboard goes to the panel itself, never to a button, so a key
-  already held answers nothing; Yes, Submit and the panel's keys stay off for 500 ms after each new
-  prompt, also against a click meant for the one it replaced. While the panel has the keyboard
+  already held answers nothing; Yes, Submit, the options and the panel's keys stay off until 500 ms
+  pass without a key, also against a click meant for the prompt it replaced. A key the panel has
+  no use for (a letter) starts the 500 ms again, so text typed for Claude answers nothing. While the panel has the keyboard
   the page's keys leave it alone. For the
   main agent Claude Code's own dialog stays in the terminal; an answer there releases the panel
   (8.2.10). Answer in the terminal takes the panel away and leaves the request to that dialog.

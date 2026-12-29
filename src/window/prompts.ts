@@ -1,6 +1,6 @@
 /**
  * The held permission requests of the window's sessions (fork plan unit 4, S2 8.2.10). Claude Code
- * asks the server through the `http` PermissionRequest hook of a window launch; the request is held
+ * asks the server through the `command` PermissionRequest hook of a window launch; the request is held
  * open until the user answers it in the window, or released with `{}`, which leaves the dialog to
  * Claude Code's own terminal. Nothing of a request is stored or logged: its text lives here only,
  * for as long as the request is held.

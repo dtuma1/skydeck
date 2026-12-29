@@ -14,6 +14,8 @@ import {
   typeOther,
 } from './answer-text.js';
 
+import { slotOf } from './keys.js';
+
 /** @import { AnswerDecision, PromptPayload, PromptQuestion, ResultMessage } from '../src/window/protocol.ts' */
 /** @import { QuestionDraft } from './answer-text.js' */
 
@@ -89,10 +91,28 @@ export function createAnswerPanel(places, deps) {
   /** @type {ReturnType<typeof setTimeout> | null} */
   let settleTimer = null;
 
-  new ResizeObserver(() => {
+  function measure() {
     const height = host.hidden || place !== 'chat' ? 0 : host.offsetHeight;
     places.chat.style.setProperty('--answer-height', `${height}px`);
-  }).observe(host);
+    places.cover.style.setProperty('--covered-height', `${places.terminal.offsetHeight}px`);
+  }
+  const sizes = new ResizeObserver(measure);
+  sizes.observe(host);
+  sizes.observe(places.terminal);
+
+  /** Holds back every yes until SETTLE_MS pass with no other call: a new prompt, or typing meant for elsewhere. */
+  function settle() {
+    if (settleTimer !== null) {
+      clearTimeout(settleTimer);
+    }
+    settling = true;
+    settleTimer = setTimeout(() => {
+      settleTimer = null;
+      settling = false;
+      paintState();
+    }, SETTLE_MS);
+    paintState();
+  }
 
   /** @param {string} id */
   const stateOf = (id) => states.get(id) ?? { sending: false, note: null, answered: false };
@@ -111,6 +131,7 @@ export function createAnswerPanel(places, deps) {
     status.hidden = line === null;
     status.dataset.kind = now.note !== null && !now.sending && !now.answered ? 'error' : 'info';
     host.setAttribute('aria-busy', String(now.sending));
+    host.toggleAttribute('data-settling', settling);
     const ready = decisionOf(shown) !== null;
     for (const action of actions) {
       const yes = action.dataset.yes === 'yes';
@@ -273,18 +294,42 @@ export function createAnswerPanel(places, deps) {
     }
   }
 
+  places.cover.addEventListener('mousedown', (event) => {
+    if (event.target === places.cover) {
+      event.preventDefault();
+      host.focus();
+    }
+  });
+
+  host.addEventListener(
+    'click',
+    (event) => {
+      if (settling && event.target instanceof Element && event.target.closest('.answer-option')) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    },
+    true,
+  );
+
   host.addEventListener('keydown', (event) => {
     const target = event.target;
-    if (
-      shown === null ||
-      event.isComposing ||
-      event.keyCode === 229 ||
-      event.ctrlKey ||
-      event.altKey ||
-      event.metaKey ||
-      event.shiftKey ||
-      !(target instanceof HTMLElement)
-    ) {
+    if (shown === null || !(target instanceof HTMLElement)) {
+      return;
+    }
+    const inField = target.matches('.answer-other, .answer-note');
+    const chord = event.ctrlKey || event.altKey || event.metaKey;
+    const digit = slotOf(event);
+    const presses = event.key === ' ' && target.matches('.answer-pick, button');
+    const stray = event.key.length === 1 && !chord && digit === null && !presses;
+    if (!inField && (settling || stray)) {
+      settle();
+      if (!chord && (event.key.length === 1 || event.key === 'Enter' || event.key === 'Escape')) {
+        event.preventDefault();
+      }
+      return;
+    }
+    if (event.isComposing || event.keyCode === 229 || chord) {
       return;
     }
     if (event.key === 'Escape') {
@@ -294,23 +339,23 @@ export function createAnswerPanel(places, deps) {
       }
       return;
     }
-    if (event.key === 'Enter' && !(target instanceof HTMLButtonElement)) {
+    if (event.key === 'Enter' && !event.shiftKey && !(target instanceof HTMLButtonElement)) {
       event.preventDefault();
       if (!event.repeat) {
         submit();
       }
       return;
     }
-    if (!/^[1-9]$/.test(event.key) || target.matches('.answer-other, .answer-note')) {
+    if (digit === null || inField) {
       return;
     }
     event.preventDefault();
-    if (event.repeat || settling) {
+    if (event.repeat) {
       return;
     }
     const box =
       target.closest('.answer-question') ?? host.querySelector('.answer-question') ?? host;
-    const input = box.querySelectorAll('.answer-pick')[Number(event.key) - 1];
+    const input = box.querySelectorAll('.answer-pick')[digit - 1];
     if (input instanceof HTMLInputElement) {
       input.focus();
       input.click();
@@ -420,13 +465,15 @@ export function createAnswerPanel(places, deps) {
     /**
      * Shows the prompt `prompt` of the session `id` (null: none, hidden) at `at`. The keyboard
      * moves to the panel itself, never to a button, when a new prompt shows while the chat or the
-     * terminal it covers has it; what says yes waits SETTLE_MS after each new prompt.
+     * terminal it covers has it; what says yes waits (`settle`).
      * @param {string | null} id
      * @param {PromptPayload | null} prompt
      * @param {AnswerPlace} at
      */
     show(id, prompt, at) {
       session = id;
+      const active = document.activeElement;
+      const hadKeyboard = places[at].contains(active) || host.contains(active);
       if (at !== place) {
         place = at;
         if (at === 'chat') {
@@ -438,16 +485,16 @@ export function createAnswerPanel(places, deps) {
       places.cover.hidden = at === 'chat' || id === null || prompt === null;
       const next = id === null || prompt === null ? null : shownPrompt(prompt);
       if (next?.id === shown?.id) {
+        measure();
         return;
       }
-      const hadKeyboard = places[at].contains(document.activeElement);
       shown = next;
       host.hidden = next === null;
       if (settleTimer !== null) {
         clearTimeout(settleTimer);
         settleTimer = null;
       }
-      settling = next !== null;
+      settling = false;
       if (next === null) {
         host.replaceChildren();
         actions = [];
@@ -455,11 +502,8 @@ export function createAnswerPanel(places, deps) {
         return;
       }
       build(next);
-      settleTimer = setTimeout(() => {
-        settleTimer = null;
-        settling = false;
-        paintState();
-      }, SETTLE_MS);
+      measure();
+      settle();
       if (hadKeyboard) {
         host.focus();
       }

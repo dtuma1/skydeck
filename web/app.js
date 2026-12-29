@@ -3107,8 +3107,7 @@ function render() {
     pane.term.id !== before &&
     state.zone === 'terminal' &&
     !isTextField(document.activeElement) &&
-    (ownAction || !textSelected()) &&
-    !answerPanel.focusOverTerminal()
+    (ownAction || !textSelected())
   ) {
     terminalView.focus();
   }
@@ -3241,9 +3240,6 @@ function giveKeyboard() {
       return;
     }
   } else if (state.pane.kind === 'terminal') {
-    if (sideView() === terminalView && answerPanel.focusOverTerminal()) {
-      return;
-    }
     sideView().focus(); // issue #199: the session's terminal, or its shell when it had it last
     if (dom.rightZone.contains(document.activeElement)) {
       return;
@@ -3272,6 +3268,12 @@ document.addEventListener('focusin', (event) => {
   if (dom.shell.contains(target)) {
     state.shellSide = 'shell';
   } else if (dom.terminal.contains(target)) {
+    state.shellSide = 'session';
+    // Whatever gave the covered terminal the keyboard: its keys would answer a dialog nobody sees.
+    if (answerPanel.focusOverTerminal()) {
+      return;
+    }
+  } else if (answerPlaces.cover.contains(target)) {
     state.shellSide = 'session';
   }
   if (dom.listZone.contains(target) && state.zone !== 'list') {
