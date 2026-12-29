@@ -95,6 +95,7 @@ import { createSeen } from './seen.ts';
 import { createSettings } from './settings.ts';
 import { createLiveModes } from './live-modes.ts';
 import { createSends } from './send.ts';
+import { createUploads } from './uploads.ts';
 import { createShells, ENDED_AT_ONCE_MS } from './shells.ts';
 import type { Seen } from './seen.ts';
 import { selectedPayload } from './selected.ts';
@@ -894,6 +895,17 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       launch: launchOf,
       log,
     });
+    const uploads = createUploads({
+      files: fs,
+      clock,
+      dir: deck.places.attachmentsDir,
+      id: () => Buffer.from(platform.randomBytes(8)).toString('hex'),
+    });
+    try {
+      uploads.sweep();
+    } catch (error) {
+      log(`attachments: old files were not removed (${failureKind(error)})`);
+    }
     const liveModes = createLiveModes({
       hub: created,
       read: (term) => sends.liveMode(term),
@@ -938,6 +950,7 @@ export async function runServer(options: ServerOptions): Promise<RunningServer> 
       },
       shells,
       sends,
+      uploads,
       modeChanged: (term) => {
         liveModes.again(term);
       },

@@ -25,6 +25,24 @@ const GRIDS = {
     '................',
     '................',
   ],
+  close: [
+    '................',
+    '................',
+    '................',
+    '................',
+    '....##....##....',
+    '.....##..##.....',
+    '......####......',
+    '.......##.......',
+    '......####......',
+    '.....##..##.....',
+    '....##....##....',
+    '................',
+    '................',
+    '................',
+    '................',
+    '................',
+  ],
   model: [
     '................',
     '.......##.......',
@@ -114,7 +132,7 @@ export function gridPath(rows) {
 
 /**
  * An icon of the grid `name`, hidden from assistive technology (its button has the name).
- * @param {'mode' | 'model' | 'chevron-up' | 'send' | 'check'} name
+ * @param {'close' | 'mode' | 'model' | 'chevron-up' | 'send' | 'check'} name
  * @returns {SVGSVGElement}
  */
 export function icon(name) {

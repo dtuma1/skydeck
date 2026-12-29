@@ -417,6 +417,72 @@
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--selline);
 }
+.composer-files {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 96px;
+  padding: 10px 12px 0;
+  overflow-y: auto;
+}
+.composer-files[hidden],
+.composer-drop[hidden] {
+  display: none;
+}
+.composer-file {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 260px;
+  height: 26px;
+  padding: 0 4px 0 9px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  background: var(--panel2);
+  font-size: 12px;
+}
+.composer-file[aria-busy] .composer-file-name {
+  color: var(--dim);
+}
+.composer-file-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-file-size {
+  flex: none;
+  color: var(--dim);
+}
+.composer-file-remove {
+  display: inline-flex;
+  flex: none;
+  padding: 1px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--dim);
+  cursor: pointer;
+}
+.composer-file-remove:hover:not(:disabled) {
+  color: var(--text);
+}
+.composer-file-remove:focus-visible {
+  outline: 2px solid var(--selline);
+}
+.composer-drop {
+  position: absolute;
+  inset: 8px;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px dashed var(--accent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--panel) 85%, transparent);
+  color: var(--text);
+  pointer-events: none;
+}
 .composer-input {
   display: block;
   box-sizing: border-box;

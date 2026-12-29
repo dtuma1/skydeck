@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { describe, test } from 'node:test';
 
 import { readPromptScreen } from '../../src/claude/prompt-screen.ts';
@@ -106,6 +107,23 @@ describe('act send (S2 12.6)', () => {
       received(running.d).slice(before.length),
       `${PASTE('/lines 2\nsecond[201~ line')}\r`,
     );
+  });
+
+  test('a file attached in two parts is saved, and a prompt that ends in it is sent', async (t) => {
+    const running = await boxedInWindow(t);
+    const part = { kind: 'attach' as const, file: '0123456789abcdef', name: 'a b.txt', size: 5 };
+    const data = (text: string): string => Buffer.from(text).toString('base64');
+    const first = await running.page.act({ ...part, at: 0, data: data('hel') });
+    assert.deepEqual([first.ok, first.path], [true, undefined], JSON.stringify(first));
+    const last = await running.page.act({ ...part, at: 3, data: data('lo') });
+    assert.match(last.path ?? '', /\/attachments\/[0-9a-f]{16}\/a-b\.txt$/);
+    assert.equal(readFileSync(last.path as string, 'utf8'), 'hello');
+    const before = received(running.d);
+    const text = `see\n@${last.path}`;
+    const sent = await running.page.act({ kind: 'send', term: running.term, text });
+    assert.deepEqual([sent.ok, sent.error], [true, null], JSON.stringify(sent));
+    await until(() => received(running.d).slice(before.length).endsWith('\r'), 'Enter arrived');
+    assert.equal(received(running.d).slice(before.length), `${PASTE(`${text} `)}\r`);
   });
 
   test('a dialog on the screen before the send: refused, nothing written', async (t) => {

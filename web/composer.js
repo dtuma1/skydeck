@@ -10,7 +10,9 @@ import {
   placeholderFor,
   promptOf,
   sendNote,
+  withFiles,
 } from './composer-text.js';
+import { createFiles, filesOf } from './composer-files.js';
 import { icon } from './composer-icons.js';
 
 /** @typedef {{ epoch: number | null, version: number } | null} Position */
@@ -21,6 +23,8 @@ import { icon } from './composer-icons.js';
 /**
  * @typedef {object} ComposerDeps
  * @property {(term: string, text: string) => Promise<Result>} send the server's `send` act
+ * @property {(file: File) => Promise<import('./composer-files.js').Uploaded>} upload saves a file
+ *   on the server
  * @property {(term: string, mode: PermissionMode) => Promise<Result>} mode the server's `mode` act
  * @property {(term: string, model: ModelAlias) => Promise<Result>} model the server's `model` act
  * @property {(session: string) => Position} position where the session's chat stands now
@@ -100,9 +104,27 @@ export function createComposer(root, deps) {
   send.setAttribute('aria-label', 'Send');
   send.appendChild(icon('send'));
   bar.append(modes.wrap, models.wrap, send);
-  frame.append(box, bar);
+  const files = createFiles({
+    upload: deps.upload,
+    changed: (of) => {
+      if (of === session) {
+        paint();
+      }
+    },
+    failed: (of, line) => {
+      say(of, line);
+    },
+    removed: () => {
+      box.focus();
+    },
+  });
+  frame.append(files.row, box, bar);
   host.append(note, frame);
-  root.appendChild(host);
+  const dropHint = document.createElement('div');
+  dropHint.className = 'composer-drop';
+  dropHint.textContent = COMPOSER_TEXTS.drop;
+  dropHint.hidden = true;
+  root.append(host, dropHint);
 
   const drafts = createDrafts();
   /** @type {Set<string>} */
@@ -158,6 +180,42 @@ export function createComposer(root, deps) {
     }
   }
 
+  /**
+   * @param {string} of
+   * @param {string} line
+   */
+  function say(of, line) {
+    notes.set(of, line);
+    if (of === session) {
+      paint();
+    }
+  }
+
+  /** Whether Send can go: some text or a file, and every file saved. */
+  function sendable() {
+    const attached = session === null ? [] : files.of(session);
+    return (
+      !box.disabled &&
+      !box.readOnly &&
+      attached.every((one) => one.path !== null) &&
+      (attached.length > 0 || promptOf(box.value) !== '')
+    );
+  }
+
+  /** @param {ReturnType<typeof filesOf>} brought */
+  function attach(brought) {
+    if (session === null || host.hidden || box.disabled) {
+      return;
+    }
+    notes.delete(session);
+    files.add(session, brought.files);
+    if (brought.folder) {
+      notes.set(session, COMPOSER_TEXTS.folder);
+    }
+    paint();
+    box.focus();
+  }
+
   function paint() {
     const busy = session !== null && sending.has(session);
     const error = session === null ? null : (notes.get(session) ?? null);
@@ -171,7 +229,8 @@ export function createComposer(root, deps) {
     box.readOnly = busy;
     box.disabled = !on;
     box.placeholder = on ? placeholderFor(title) : (mode?.placeholder ?? '');
-    send.disabled = !on || busy || promptOf(box.value) === '';
+    send.disabled = !sendable();
+    files.paint(session, busy);
     const shownMode = modeChoices(live);
     const changing = session !== null && modeBusy.has(session);
     paintControl(
@@ -192,14 +251,16 @@ export function createComposer(root, deps) {
   }
 
   async function submit() {
-    if (session === null || sending.has(session) || mode?.term == null || box.disabled) {
-      return;
-    }
-    const text = promptOf(box.value);
-    if (text === '') {
+    if (session === null || sending.has(session) || mode?.term == null || !sendable()) {
       return;
     }
     const to = session;
+    const typed = promptOf(box.value);
+    const attached = files.of(to);
+    const text = withFiles(
+      typed,
+      attached.flatMap((one) => one.path ?? []),
+    );
     const after = deps.position(to);
     const at = Date.now();
     sending.add(to);
@@ -211,8 +272,9 @@ export function createComposer(root, deps) {
     if (line === null) {
       notes.delete(to);
       drafts.set(to, '');
+      files.sent(to, attached);
       deps.sent(to, text, at, after);
-      if (session === to && promptOf(box.value) === text) {
+      if (session === to && promptOf(box.value) === typed) {
         box.value = '';
       }
     } else {
@@ -389,10 +451,40 @@ export function createComposer(root, deps) {
       return;
     }
     drafts.set(session, box.value);
-    send.disabled = box.disabled || box.readOnly || promptOf(box.value) === '';
+    send.disabled = !sendable();
     if (notes.has(session) && !sending.has(session)) {
       notes.delete(session);
       paint();
+    }
+  });
+  root.addEventListener('paste', (event) => {
+    const brought = filesOf(event.clipboardData);
+    if (brought.files.length > 0 || brought.folder) {
+      event.preventDefault();
+      attach(brought);
+    }
+  });
+  /** @param {DragEvent} event */
+  const takes = (event) =>
+    event.dataTransfer?.types.includes('Files') === true && !host.hidden && !box.disabled;
+  root.addEventListener('dragover', (event) => {
+    if (event.dataTransfer?.types.includes('Files') !== true) {
+      return;
+    }
+    event.preventDefault();
+    event.dataTransfer.dropEffect = takes(event) ? 'copy' : 'none';
+    dropHint.hidden = !takes(event);
+  });
+  root.addEventListener('dragleave', (event) => {
+    if (!root.contains(/** @type {Node | null} */ (event.relatedTarget))) {
+      dropHint.hidden = true;
+    }
+  });
+  root.addEventListener('drop', (event) => {
+    dropHint.hidden = true;
+    if (takes(event)) {
+      event.preventDefault();
+      attach(filesOf(event.dataTransfer));
     }
   });
   box.addEventListener('keydown', (event) => {

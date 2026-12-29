@@ -1637,6 +1637,21 @@ describe("parsePageMessage: issue #234's act env-hint-seen (S2 5.2)", () => {
   });
 });
 
+describe("parsePageMessage: the composer's act attach (S2 12.6)", () => {
+  const act = { t: 'act', id: 7, kind: 'attach', file: '0123456789abcdef', name: 'a', size: 3 };
+
+  test('a part of a file as base64, and nothing else', () => {
+    const message = { ...act, at: 0, data: 'QUFB' };
+    assert.deepEqual(page(message), { ok: true, value: message });
+    refused(page({ ...message, data: 'QUF' }));
+    refused(page({ ...message, data: 'QU B' }));
+    refused(page({ ...message, data: 'A'.repeat(699_056) }));
+    refused(page({ ...message, file: '../x' }));
+    refused(page({ ...message, path: '/etc/passwd' }));
+    refused(page({ ...message, at: -1 }));
+  });
+});
+
 describe("parsePageMessage: the composer's act send (S2 12.6)", () => {
   const message: PageMessage = { t: 'act', id: 7, kind: 'send', term: TERM, text: 'fix the test' };
   test('act send → ok and equal, a multi-line text too', () => {

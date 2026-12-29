@@ -23,6 +23,7 @@ export interface Places {
   hookLog: string; // <stateDir>/hook.log
   hookSettings: string; // <stateDir>/permission-hook.json, what a window launch's --settings names
   hookSettingsDir: string; // <stateDir>/hook-settings: a launch's own --settings with the hook added
+  attachmentsDir: string; // <stateDir>/attachments: the files the chat's composer attached
   configPath: string; // <configDir>/config.json
   binLink: string; // <homeDir>/.local/bin/skydeck
 }
@@ -100,6 +101,7 @@ export function resolvePlaces(
     hookLog: join(stateDir, 'hook.log'),
     hookSettings: join(stateDir, 'permission-hook.json'),
     hookSettingsDir: join(stateDir, 'hook-settings'),
+    attachmentsDir: join(stateDir, 'attachments'),
     configPath: join(configDir, 'config.json'),
     binLink: join(homeDir, '.local', 'bin', 'skydeck'),
   };

@@ -29,7 +29,7 @@ import {
   toolState,
   watchList,
 } from './chat-text.js';
-import { IDLE_GRACE_MS, stillPending } from './composer-text.js';
+import { IDLE_GRACE_MS, splitFiles, stillPending } from './composer-text.js';
 import { parseMarkdown } from './markdown.js';
 import { renderMarkdown } from './markdown-view.js';
 
@@ -323,6 +323,20 @@ export function createChat(root, deps) {
   }
 
   /**
+   * A prompt of yours: a line per file the composer attached, then its text.
+   * @param {string} prompt
+   * @returns {HTMLElement[]}
+   */
+  function promptParts(prompt) {
+    const { text, files } = splitFiles(prompt);
+    const parts = files.map((name) => element('div', 'chat-image', `file: ${name}`));
+    if (text !== '') {
+      parts.push(element('div', 'chat-text', text));
+    }
+    return parts;
+  }
+
+  /**
    * @param {ChatMessage} m
    * @returns {HTMLElement}
    */
@@ -337,9 +351,7 @@ export function createChat(root, deps) {
             element('div', 'chat-image', imageLabel(image, index + 1, images.length)),
           );
         });
-        if (m.text !== '') {
-          bubble.appendChild(element('div', 'chat-text', m.text));
-        }
+        bubble.append(...promptParts(m.text));
         row.appendChild(bubble);
         return row;
       }
@@ -703,7 +715,7 @@ export function createChat(root, deps) {
       ...left.map((sent) => {
         const row = element('div', 'chat-row chat-user chat-pending');
         const bubble = element('div', 'chat-bubble-user');
-        bubble.appendChild(element('div', 'chat-text', sent.text));
+        bubble.append(...promptParts(sent.text));
         row.appendChild(bubble);
         return row;
       }),

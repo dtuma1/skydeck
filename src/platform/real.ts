@@ -333,6 +333,10 @@ function realFiles(): Files {
         throw error;
       }
     },
+    writeNewBytes(path, bytes, mode) {
+      writeFileSync(path, bytes, { flag: 'wx', mode });
+      chmodSync(path, mode);
+    },
     mkdirp(path, mode) {
       mkdirSync(path, { recursive: true, mode });
     },
